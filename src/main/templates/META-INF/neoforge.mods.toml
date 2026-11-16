@@ -7,13 +7,13 @@ version = "${modVersion}"
 displayName = "${modName}"
 authors = "${modAuthors}"
 description = "${modDescription}"
-[[dependencies.${modId}]]
+[[dependencies.${ modId }]]
 modId = "neoforge"
 type = "required"
 versionRange = "${neoforgeVersionRange}"
 ordering = "NONE"
 side = "BOTH"
-[[dependencies.${modId}]]
+[[dependencies.${ modId }]]
 modId = "minecraft"
 type = "required"
 versionRange = "${minecraftVersionRange}"

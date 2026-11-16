@@ -35,12 +35,11 @@ bin/
 ### Minecraft Modding ###
 run/
 !**/src/**/run/
-**/src/generated/**/.cache/
 repo/
 !**/src/**/repo/
 
-#
+### 本地忽略
 tmp/
-src/generated/
 artwork/
 .kotlin/
+/docs/

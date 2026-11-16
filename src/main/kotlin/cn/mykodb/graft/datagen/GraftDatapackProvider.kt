@@ -27,7 +27,7 @@ object GraftDatapackProvider {
         ResourceKey.create(registry, id(name))
 
     private val BUILDER: RegistrySetBuilder = RegistrySetBuilder().apply {
-        add<ScratchCardVariant>(ScratchCardRegistries.VARIANT) { ctx ->
+        add(ScratchCardRegistries.VARIANT) { ctx ->
             ctx.register(
                 key(ScratchCardRegistries.VARIANT, "common"),
                 ScratchCardVariant(
@@ -38,7 +38,7 @@ object GraftDatapackProvider {
                 ),
             )
         }
-        add<ScratchLayout>(ScratchCardRegistries.LAYOUT) { ctx ->
+        add(ScratchCardRegistries.LAYOUT) { ctx ->
             ctx.register(
                 key(ScratchCardRegistries.LAYOUT, "common"),
                 ScratchLayout(
@@ -50,7 +50,7 @@ object GraftDatapackProvider {
                 ),
             )
         }
-        add<ScratchPrizeSet>(ScratchCardRegistries.PRIZE_SET) { ctx ->
+        add(ScratchCardRegistries.PRIZE_SET) { ctx ->
             ctx.register(
                 key(ScratchCardRegistries.PRIZE_SET, "common"),
                 ScratchPrizeSet(VANILLA_POOLS.map { Identifier.fromNamespaceAndPath("minecraft", it) }),

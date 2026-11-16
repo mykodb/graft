@@ -173,11 +173,11 @@ class ScratchCardScreen(
         val radiusSquared = BRUSH_RADIUS * BRUSH_RADIUS
         for (dy in -BRUSH_RADIUS..BRUSH_RADIUS) {
             val py = centerY + dy
-            if (py < 0 || py >= maskHeight) continue
+            if (py !in 0..<maskHeight) continue
             for (dx in -BRUSH_RADIUS..BRUSH_RADIUS) {
                 if (dx * dx + dy * dy > radiusSquared) continue
                 val px = centerX + dx
-                if (px < 0 || px >= maskWidth) continue
+                if (px !in 0..<maskWidth) continue
                 if ((image.getPixel(px, py) ushr 24) != 0) {
                     image.setPixel(px, py, 0)
                     changed++
@@ -196,7 +196,7 @@ class ScratchCardScreen(
         val gridX = leftPos + (imageWidth - gridWidth(view)) / 2
         val gridY = topPos + TITLE_HEIGHT
         return guiX >= gridX && guiY >= gridY &&
-            guiX < gridX + gridWidth(view) && guiY < gridY + gridHeight(view)
+                guiX < gridX + gridWidth(view) && guiY < gridY + gridHeight(view)
     }
 
     override fun mouseClicked(event: MouseButtonEvent, doubleClick: Boolean): Boolean {

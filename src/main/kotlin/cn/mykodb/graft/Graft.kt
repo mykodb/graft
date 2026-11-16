@@ -14,7 +14,6 @@ import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent
 class Graft {
     constructor(modEventBus: IEventBus, modContainer: ModContainer) {
         ModBlocks.BLOCKS.register(modEventBus)
-        // 物品默认组件引用了数据组件类型，必须保证组件类型先注册。
         ModDataComponents.COMPONENTS.register(modEventBus)
         ModItems.ITEMS.register(modEventBus)
         ModMenus.MENUS.register(modEventBus)

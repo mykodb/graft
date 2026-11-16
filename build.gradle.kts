@@ -15,6 +15,7 @@ val minecraftVersion: String = property("minecraftVersion") as String
 val minecraftVersionRange: String = property("minecraftVersionRange") as String
 val kffVersion: String = property("kffVersion") as String
 val kffVersionRange: String = property("kffVersionRange") as String
+val jeiVersion: String = property("jeiVersion") as String
 val jvmVersion: String = property("jvmVersion") as String
 val modId: String = property("modId") as String
 val modName: String = property("modName") as String
@@ -39,12 +40,12 @@ tasks.named<Wrapper>("wrapper") {
 
 sourceSets.main {
     resources {
-        // 包含数据生成器生成的资源
-        srcDir("src/generated/resources")
+        // 数据生成器的产物放 build 里，不进仓库；构建时自动生成（见下方 runData 依赖）
+        srcDir(layout.buildDirectory.dir("generated/resources"))
 
         // 排除开发专用资源
         exclude("**/*.bbmodel")
-        exclude("src/generated/**/.cache")
+        exclude("**/generated/resources/.cache/**")
     }
 }
 
@@ -53,6 +54,15 @@ repositories {
     maven {
         name = "Kotlin for Forge"
         url = uri("https://thedarkcolour.github.io/KotlinForForge/")
+    }
+    // JEI 及其附属库（mezz.jei / net.mezzdev.config）只从 BlameJared 拿
+    maven {
+        name = "BlameJared"
+        url = uri("https://maven.blamejared.com")
+        content {
+            includeGroupByRegex("mezz\\.jei.*")
+            includeGroupByRegex("net\\.mezzdev.*")
+        }
     }
 }
 
@@ -85,7 +95,7 @@ neoForge {
             // 指定数据生成参数：模组 ID、输出目录、现有资源目录
             programArguments.addAll(
                 "--mod", modId,
-                "--output", file("src/generated/resources/").absolutePath,
+                "--output", layout.buildDirectory.dir("generated/resources").get().asFile.absolutePath,
                 "--existing", file("src/main/resources/").absolutePath,
             )
         }
@@ -110,10 +120,10 @@ neoForge {
 
 dependencies {
     implementation("thedarkcolour:kotlinforforge-neoforge:$kffVersion")
-    // JEI 可选依赖示例
-    // compileOnly("mezz.jei:jei-${mc_version}-common-api:${jei_version}")
-    // compileOnly("mezz.jei:jei-${mc_version}-neoforge-api:${jei_version}")
-    // localRuntime("mezz.jei:jei-${mc_version}-neoforge:${jei_version}")
+
+    // JEI：编译期用官方 API，开发运行时用完整模组，都从 BlameJared 仓库拉
+    compileOnly("mezz.jei:jei-${minecraftVersion}-neoforge-api:$jeiVersion")
+    runtimeOnly("mezz.jei:jei-${minecraftVersion}-neoforge:$jeiVersion")
 
     // 本地 jar 依赖示例（放 ./libs 目录）
     // implementation("blank:coolmod-${mc_version}:${coolmod_version}")

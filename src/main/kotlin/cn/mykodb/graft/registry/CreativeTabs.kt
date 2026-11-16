@@ -1,7 +1,6 @@
 package cn.mykodb.graft.registry
 
 import cn.mykodb.graft.Graft
-import cn.mykodb.graft.registry.ModItems.ITEMS
 import net.minecraft.core.registries.Registries
 import net.minecraft.network.chat.Component
 import net.minecraft.world.item.CreativeModeTab
@@ -20,7 +19,9 @@ object CreativeTabs {
                 .withTabsBefore(CreativeModeTabs.COMBAT)
                 .icon { ModItems.SCRATCH_CARD.toStack() }
                 .displayItems { _, output ->
-                    ITEMS.entries.forEach { output.accept(it.get().defaultInstance) }
+                    // 按物品注册表展示物品
+                    // ITEMS.entries.forEach { output.accept(it.get().defaultInstance) }
+                    output.accept(ModItems.SCRATCH_CARD)
                 }.build()
         }
 }

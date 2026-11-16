@@ -15,7 +15,7 @@ import net.minecraft.data.PackOutput
  * 只是被引用的模型文件。`generateFlatItem` 会同时写这两个文件。
  *
  * 这里只覆盖 [registerModels]、不调用父类默认的 `run()`，避免把原版全部物品再生成一遍。
- * 之后新增物品/方块时在这里补对应生成调用即可。
+ * 之后新增物品/方块时在这里添加对应生成调用即可。
  */
 class GraftModelProvider(output: PackOutput) : ModelProvider(output, Graft.MOD_ID) {
     override fun registerModels(blockModels: BlockModelGenerators, itemModels: ItemModelGenerators) {

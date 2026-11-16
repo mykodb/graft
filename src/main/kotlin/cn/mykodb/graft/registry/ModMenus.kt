@@ -19,4 +19,5 @@ object ModMenus {
                 ScratchCardMenu(windowId, ScratchCardView.read(data))
             }
         })
+
 }
