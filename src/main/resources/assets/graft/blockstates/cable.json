@@ -1,0 +1,14 @@
+{
+  "variants": {
+    "occluding=false": [
+      {
+        "type": "graft:camouflage"
+      }
+    ],
+    "occluding=true": [
+      {
+        "type": "graft:camouflage"
+      }
+    ]
+  }
+}

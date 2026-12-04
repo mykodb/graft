@@ -1,0 +1,10 @@
+{
+  "variants": {
+    "facing=up": { "model": "graft:block/rtg" },
+    "facing=down": { "model": "graft:block/rtg", "x": 180 },
+    "facing=north": { "model": "graft:block/rtg", "x": 90 },
+    "facing=south": { "model": "graft:block/rtg", "x": 90, "y": 180 },
+    "facing=east": { "model": "graft:block/rtg", "x": 90, "y": 90 },
+    "facing=west": { "model": "graft:block/rtg", "x": 90, "y": 270 }
+  }
+}

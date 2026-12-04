@@ -19,3 +19,10 @@ type = "required"
 versionRange = "${minecraftVersionRange}"
 ordering = "NONE"
 side = "BOTH"
+[[dependencies.${modId}]]
+# Jade（玉）是可选依赖：装了才显示我们的 HUD 信息
+modId = "jade"
+type = "optional"
+versionRange = "[26.1,)"
+ordering = "AFTER"
+side = "BOTH"

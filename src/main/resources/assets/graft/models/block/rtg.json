@@ -1,0 +1,12 @@
+{
+  "parent": "minecraft:block/cube",
+  "textures": {
+    "up": "graft:block/rtg_front",
+    "down": "minecraft:block/blast_furnace_top",
+    "north": "minecraft:block/iron_block",
+    "south": "minecraft:block/iron_block",
+    "east": "minecraft:block/iron_block",
+    "west": "minecraft:block/iron_block",
+    "particle": "minecraft:block/iron_block"
+  }
+}

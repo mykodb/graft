@@ -1,0 +1,12 @@
+{
+  "parent": "minecraft:block/cube",
+  "textures": {
+    "particle": "minecraft:block/observer_side",
+    "down": "minecraft:block/observer_top",
+    "up": "minecraft:block/observer_top",
+    "north": "minecraft:block/observer_side",
+    "south": "minecraft:block/observer_side",
+    "east": "minecraft:block/observer_side",
+    "west": "minecraft:block/observer_side"
+  }
+}

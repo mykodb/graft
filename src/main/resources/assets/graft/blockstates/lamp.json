@@ -1,0 +1,6 @@
+{
+  "variants": {
+    "lit=false": { "model": "graft:block/lamp" },
+    "lit=true": { "model": "graft:block/lamp_on" }
+  }
+}

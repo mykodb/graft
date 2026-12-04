@@ -1,0 +1,23 @@
+{
+  "type": "minecraft:chest",
+  "pools": [
+    {
+      "rolls": 1.0,
+      "bonus_rolls": 0.0,
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "name": "graft:firmware",
+          "functions": [
+            {
+              "function": "minecraft:set_components",
+              "components": {
+                "graft:firmware": "GRAFT-FW 1\nE builtin init.lua graft:init\nE builtin gsh.lua graft:gsh\nE builtin edit.lua graft:edit\n"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

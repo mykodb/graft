@@ -1,0 +1,24 @@
+{
+  "type": "neoforge:add_table",
+  "priority": 0,
+  "table": "graft:chests/firmware_standard",
+  "conditions": [
+    {
+      "condition": "minecraft:random_chance",
+      "chance": 0.12
+    },
+    {
+      "condition": "minecraft:any_of",
+      "terms": [
+        {
+          "condition": "neoforge:loot_table_id",
+          "loot_table_id": "minecraft:chests/pillager_outpost"
+        },
+        {
+          "condition": "neoforge:loot_table_id",
+          "loot_table_id": "minecraft:chests/village/village_toolsmith"
+        }
+      ]
+    }
+  ]
+}

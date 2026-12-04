@@ -1,0 +1,24 @@
+{
+  "type": "neoforge:add_table",
+  "priority": 0,
+  "table": "graft:chests/firmware_basic",
+  "conditions": [
+    {
+      "condition": "minecraft:random_chance",
+      "chance": 0.08
+    },
+    {
+      "condition": "minecraft:any_of",
+      "terms": [
+        {
+          "condition": "neoforge:loot_table_id",
+          "loot_table_id": "minecraft:chests/simple_dungeon"
+        },
+        {
+          "condition": "neoforge:loot_table_id",
+          "loot_table_id": "minecraft:chests/abandoned_mineshaft"
+        }
+      ]
+    }
+  ]
+}

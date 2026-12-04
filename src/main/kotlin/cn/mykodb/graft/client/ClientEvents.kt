@@ -5,6 +5,8 @@ import cn.mykodb.graft.docs.DocsCaches
 import cn.mykodb.graft.docs.embed.StructurePictureInPictureRenderer
 import cn.mykodb.graft.docs.embed.StructureRenderState
 import cn.mykodb.graft.docs.ui.DocsScreen
+import cn.mykodb.graft.computer.cable.CableSyncCache
+import cn.mykodb.graft.registry.ModBlockEntities
 import cn.mykodb.graft.registry.ModMenus
 import cn.mykodb.graft.scratch.ScratchCardTitles
 import com.mojang.blaze3d.platform.InputConstants
@@ -15,6 +17,7 @@ import net.neoforged.api.distmarker.Dist
 import net.neoforged.bus.api.SubscribeEvent
 import net.neoforged.fml.common.EventBusSubscriber
 import net.neoforged.neoforge.client.event.*
+import net.minecraft.client.renderer.blockentity.BlockEntityRendererProvider
 import org.lwjgl.glfw.GLFW
 import java.util.concurrent.CompletableFuture
 
@@ -41,6 +44,15 @@ object ClientEvents {
         event.register(ModMenus.SCRATCH_CARD.get()) { menu, inventory, title ->
             ScratchCardScreen(menu, inventory, title)
         }
+        event.register(ModMenus.COMPUTER_MODULES.get()) { menu, inventory, title ->
+            ComputerModulesScreen(menu, inventory, title)
+        }
+        event.register(ModMenus.DRIVE_BANK.get()) { menu, inventory, title ->
+            DriveBankScreen(menu, inventory, title)
+        }
+        event.register(ModMenus.WIRELESS_AP.get()) { menu, inventory, title ->
+            WirelessApScreen(menu, inventory, title)
+        }
     }
 
     /**
@@ -60,6 +72,27 @@ object ClientEvents {
     fun onRegisterPictureInPictureRenderers(event: RegisterPictureInPictureRenderersEvent) {
         event.register(StructureRenderState::class.java) { buffers ->
             StructurePictureInPictureRenderer(buffers)
+        }
+    }
+
+    @SubscribeEvent
+    fun onRegisterBlockStateModels(event: net.neoforged.neoforge.client.event.RegisterBlockStateModels) {
+        event.registerModel(
+            net.minecraft.resources.Identifier.fromNamespaceAndPath("graft", "camouflage"),
+            CamouflageUnbaked.CODEC,
+        )
+    }
+
+    @SubscribeEvent
+    fun onLevelUnload(event: net.neoforged.neoforge.event.level.LevelEvent.Unload) {
+        if (event.level.isClientSide) CableSyncCache.clear()
+    }
+
+    /** 线缆的臂由方块实体渲染器画（每条通道独立方向）。 */
+    @SubscribeEvent
+    fun onRegisterBlockEntityRenderers(event: net.neoforged.neoforge.client.event.EntityRenderersEvent.RegisterRenderers) {
+        event.registerBlockEntityRenderer(ModBlockEntities.CABLE.get()) { context: BlockEntityRendererProvider.Context ->
+            CableRenderer(context)
         }
     }
 
