@@ -1,0 +1,86 @@
+package cn.mykodb.graft.computer
+
+import cn.mykodb.graft.computer.drive.ScriptSource
+import cn.mykodb.graft.computer.scheduler.LuaScheduler
+import cn.mykodb.graft.computer.scheduler.SchedulerConfig
+import cn.mykodb.graft.computer.scheduler.SlotState
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Assertions.fail
+import org.junit.jupiter.api.Test
+import java.util.UUID
+
+class LuaComputerTaskTest {
+
+    private class FakeSource(private val files: Map<String, String>) : ScriptSource {
+        override fun read(path: String): String? = files[path]
+
+        override fun list(): List<String> = files.keys.toList()
+    }
+
+    private fun awaitSettled(scheduler: LuaScheduler, timeoutMs: Long = 3000) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            if (scheduler.stats().none { it.state == SlotState.RUNNING }) return
+            Thread.sleep(5)
+        }
+        fail<Unit>("调度器在 ${timeoutMs}ms 内没有稳定下来")
+    }
+
+    @Test
+    fun `调度器驱动任务 boot 与 tick 事件`() {
+        LuaScheduler(SchedulerConfig(poolSize = 1, perComputerMs = 50, globalMsPerTick = 100)).use { scheduler ->
+            val id = UUID.randomUUID()
+            val task = LuaComputerTask(
+                "test",
+                FakeSource(
+                    mapOf(
+                        "init.lua" to """
+                            print("boot")
+                            sys.event.on("tick", function() print("tick") end)
+                        """.trimIndent(),
+                    ),
+                ),
+            ).apply {
+                // 固件引导用 fs.read 读 /init.lua（配置），所以测试机要有 drive 能力
+                capabilities = setOf("drive")
+                // 没有固件就开不了机：测试机装出厂固件
+                firmware = cn.mykodb.graft.computer.firmware.FirmwareView.default()
+            }
+            scheduler.register(id, task)
+
+            scheduler.post(id, "boot")
+            scheduler.onServerTick()
+            awaitSettled(scheduler)
+
+            scheduler.post(id, "frame")
+            scheduler.onServerTick()
+            awaitSettled(scheduler)
+
+            val output = task.outputText()
+            assertTrue(output.contains("boot"), "缺少 boot 输出：$output")
+            assertTrue(output.contains("tick"), "缺少 tick 输出：$output")
+        }
+    }
+
+    @Test
+    fun `死循环脚本不会拖住 tick 线程`() {
+        LuaScheduler(SchedulerConfig(poolSize = 1, perComputerMs = 2, globalMsPerTick = 8)).use { scheduler ->
+            val id = UUID.randomUUID()
+            val task = LuaComputerTask("loop", FakeSource(mapOf("init.lua" to "while true do end")))
+                .apply {
+                    capabilities = setOf("drive")
+                    firmware = cn.mykodb.graft.computer.firmware.FirmwareView.default()
+                }
+            scheduler.register(id, task)
+            scheduler.post(id, "boot")
+
+            val started = System.nanoTime()
+            scheduler.onServerTick()
+            val tickMs = (System.nanoTime() - started) / 1_000_000
+            assertTrue(tickMs < 40, "onServerTick 被脚本拖住了 ${tickMs}ms")
+
+            awaitSettled(scheduler, 3000)
+            assertTrue(task.outputText().contains("budget"), "应记录超时：${task.outputText()}")
+        }
+    }
+}
