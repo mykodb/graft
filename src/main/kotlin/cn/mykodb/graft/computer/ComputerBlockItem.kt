@@ -21,13 +21,11 @@ class ComputerBlockItem(block: Block, properties: Properties) : BlockItem(block,
         val level = item.level()
         val tag = item.item.get(DataComponents.CUSTOM_DATA)
         if (level is ServerLevel && tag != null) {
-            val list = tag.copyTag().getListOrEmpty("modules")
-            for (index in 0 until list.size) {
-                ItemStack.CODEC
-                    .parse(NbtOps.INSTANCE, list.getCompoundOrEmpty(index))
-                    .result()
-                    .orElse(null)
-                    ?.let { module -> Containers.dropItemStack(level, item.x, item.y, item.z, module) }
+            val modules = cn.mykodb.graft.computer.SlottedItems.readRaw(
+                tag.copyTag(), "modules", cn.mykodb.graft.computer.ComputerBlockEntity.MODULE_SLOTS,
+            )
+            for ((_, module) in modules) {
+                Containers.dropItemStack(level, item.x, item.y, item.z, module)
             }
             // 清掉，避免重复触发
             item.item.remove(DataComponents.CUSTOM_DATA)

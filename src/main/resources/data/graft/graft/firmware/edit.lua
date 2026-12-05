@@ -111,6 +111,30 @@ local K = {
     home = 268, last = 269, tab = 258,
 }
 
+-- 码点 → UTF-8 字节串。
+-- string.char 只收 0..255，直接喂中文/emoji 的码点会抛 invalid value
+-- （编辑中文时每敲一个字就崩一次）。按 UTF-8 规则自己编。
+local function utf8_char(cp)
+    if type(cp) ~= "number" or cp < 0 or cp > 0x10FFFF then return nil end
+    if cp < 0x80 then return string.char(cp) end
+    if cp < 0x800 then
+        return string.char(0xC0 + math.floor(cp / 0x40), 0x80 + cp % 0x40)
+    end
+    if cp < 0x10000 then
+        return string.char(
+            0xE0 + math.floor(cp / 0x1000),
+            0x80 + math.floor(cp / 0x40) % 0x40,
+            0x80 + cp % 0x40
+        )
+    end
+    return string.char(
+        0xF0 + math.floor(cp / 0x40000),
+        0x80 + math.floor(cp / 0x1000) % 0x40,
+        0x80 + math.floor(cp / 0x40) % 0x40,
+        0x80 + cp % 0x40
+    )
+end
+
 local function on_key(ev)
     if quit then return end
     local key = ev.key or 0
@@ -187,10 +211,12 @@ local function on_key(ev)
         col = col + 4
         dirty = true
     elseif not ev.ctrl and cp >= 32 then
-        local ch = string.char(cp)
-        lines[row] = line:sub(1, col) .. ch .. line:sub(col + 1)
-        col = col + 1
-        dirty = true
+        local ch = utf8_char(cp)
+        if ch then
+            lines[row] = line:sub(1, col) .. ch .. line:sub(col + 1)
+            col = col + #ch
+            dirty = true
+        end
     end
     render()
 end

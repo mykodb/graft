@@ -69,6 +69,7 @@ object GraftGameTests {
         funcs.register("no_firmware_no_boot", Supplier { Consumer(::noFirmwareNoBoot) })
         funcs.register("loot_firmware_in_chests", Supplier { Consumer(::lootFirmwareInChests) })
         funcs.register("module_slots_survive_reload", Supplier { Consumer(::moduleSlotsSurviveReload) })
+        funcs.register("drivebank_slots_survive_reload", Supplier { Consumer(::driveBankSlotsSurviveReload) })
 
         modEventBus.addListener<RegisterGameTestsEvent> { event -> register(event) }
     }
@@ -110,6 +111,7 @@ object GraftGameTests {
         test("no_firmware_no_boot")
         test("loot_firmware_in_chests")
         test("module_slots_survive_reload")
+        test("drivebank_slots_survive_reload")
     }
 
     // ------------------------------------------------------------ 用例
@@ -627,6 +629,45 @@ object GraftGameTests {
             reloaded.modules.getItem(ComputerBlockEntity.FIRMWARE_SLOT).item is cn.mykodb.graft.computer.firmware.FirmwareItem,
             "固件应该还在 ${ComputerBlockEntity.FIRMWARE_SLOT} 号槽，实际 ${reloaded.modules.getItem(ComputerBlockEntity.FIRMWARE_SLOT)}",
         )
+        helper.succeed()
+    }
+    /**
+     * 硬盘库同样要按槽位号存档：8 个槽，只在 0/3/7 放盘、中间留空，
+     * 存档往返后必须还在 0/3/7（旧实现会把盘压到 0/1/2）。
+     */
+    private fun driveBankSlotsSurviveReload(helper: GameTestHelper) {
+        val level = helper.level
+        val registries = level.registryAccess()
+        val pos = helper.absolutePos(BlockPos(4, 5, 0))
+        level.setBlockAndUpdate(pos, ModBlocks.DRIVE_BANK.get().defaultBlockState())
+        val bank = assertBlockEntity<cn.mykodb.graft.computer.drive.DriveBankBlockEntity>(level, pos)
+
+        val used = listOf(0, 3, 7)
+        for (slot in used) {
+            bank.drives.setItem(slot, net.minecraft.world.item.ItemStack(ModItems.DRIVE.get()))
+        }
+
+        val tag = bank.saveWithFullMetadata(registries)
+
+        level.setBlockAndUpdate(pos, ModBlocks.DRIVE_BANK.get().defaultBlockState())
+        val reloaded = assertBlockEntity<cn.mykodb.graft.computer.drive.DriveBankBlockEntity>(level, pos)
+        reloaded.loadWithComponents(
+            net.minecraft.world.level.storage.TagValueInput.create(
+                net.minecraft.util.ProblemReporter.DISCARDING, registries, tag,
+            ),
+        )
+
+        for (slot in 0 until cn.mykodb.graft.computer.drive.DriveBankBlockEntity.SLOTS) {
+            val stack = reloaded.drives.getItem(slot)
+            if (slot in used) {
+                helper.assertTrue(
+                    stack.item is cn.mykodb.graft.computer.drive.DriveItem,
+                    "槽 $slot 的盘没了，实际 $stack",
+                )
+            } else {
+                helper.assertTrue(stack.isEmpty, "槽 $slot 应该是空的，实际 $stack")
+            }
+        }
         helper.succeed()
     }
 }

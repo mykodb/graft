@@ -176,4 +176,37 @@ class LuaComputerTaskTest {
             assertFalse(out.contains("attempt to call nil"), "edit 不应报 attempt to call nil，实际输出=\n$out")
         }
     }
+
+    @Test
+    fun `编辑中文不应报 bad argument`() {
+        LuaScheduler(SchedulerConfig(poolSize = 1, perComputerMs = 2000, globalMsPerTick = 4000)).use { scheduler ->
+            val id = UUID.randomUUID()
+            val task = LuaComputerTask("probe-edit", FakeSource(mapOf("a.txt" to "hello\n"))).apply {
+                capabilities = setOf("terminal", "drive")
+                hasTerminal = true
+                firmware = cn.mykodb.graft.computer.firmware.FirmwareView.default()
+            }
+            scheduler.register(id, task)
+            scheduler.post(id, "boot")
+            scheduler.onServerTick()
+            awaitSettled(scheduler)
+            repeat(3) { scheduler.post(id, "frame"); scheduler.onServerTick(); awaitSettled(scheduler) }
+
+            task.feedShell("edit a.txt")
+            repeat(3) { scheduler.post(id, "frame"); scheduler.onServerTick(); awaitSettled(scheduler) }
+
+            // 走真实字节通道：中文、emoji（代理对）、控制字节、方向键
+            for (chunk in listOf(
+                cn.mykodb.graft.computer.terminal.TerminalInput.key(0, 0x4E2D, false),
+                cn.mykodb.graft.computer.terminal.TerminalInput.key(0, 0x1F600, false),
+                cn.mykodb.graft.computer.terminal.TerminalInput.key(0, 'a'.code, false),
+            )) {
+                task.feedInput(chunk)
+                repeat(2) { scheduler.post(id, "frame"); scheduler.onServerTick(); awaitSettled(scheduler) }
+            }
+
+            val out = task.outputText()
+            assertFalse(out.contains("bad argument"), "编辑中文不该报 bad argument，实际=\n$out")
+        }
+    }
 }

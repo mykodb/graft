@@ -74,22 +74,8 @@ class ComputerBlock(
     fun stackWithModules(be: ComputerBlockEntity): ItemStack {
         val stack = ItemStack(asItem())
         val tag = net.minecraft.nbt.CompoundTag()
-        val list = net.minecraft.nbt.ListTag()
-        val slots = net.minecraft.nbt.ListTag()
-        for (index in 0 until ComputerBlockEntity.MODULE_SLOTS) {
-            val module = be.modules.getItem(index)
-            if (module.isEmpty) continue
-            net.minecraft.world.item.ItemStack.CODEC
-                .encodeStart(net.minecraft.nbt.NbtOps.INSTANCE, module)
-                .result()
-                .orElse(null)
-                ?.let {
-                    list.addAndUnwrap(it)
-                    slots.add(net.minecraft.nbt.IntTag.valueOf(index))
-                }
-        }
-        tag.put("modules", list)
-        tag.put("module_slots", slots)
+        val modules = (0 until ComputerBlockEntity.MODULE_SLOTS).map { be.modules.getItem(it) }
+        cn.mykodb.graft.computer.SlottedItems.writeRaw(tag, "modules", modules)
         stack.set(
             net.minecraft.core.component.DataComponents.CUSTOM_DATA,
             net.minecraft.world.item.component.CustomData.of(tag),
@@ -130,21 +116,10 @@ class ComputerBlock(
             true,
         )
         val tag = stack.get(net.minecraft.core.component.DataComponents.CUSTOM_DATA)?.copyTag() ?: return
-        val list = tag.getListOrEmpty("modules")
-        if (list.isEmpty) return
-        // 新格式带 slot 号：按真实槽位放回；旧物品没有则按顺序（兼容拆了再放的旧物品）。
-        val slotList = tag.getListOrEmpty("module_slots")
-        for (index in 0 until minOf(list.size, ComputerBlockEntity.MODULE_SLOTS)) {
-            net.minecraft.world.item.ItemStack.CODEC
-                .parse(net.minecraft.nbt.NbtOps.INSTANCE, list.getCompoundOrEmpty(index))
-                .result()
-                .orElse(null)
-                ?.let { item ->
-                    val slot = slotList.getIntOr(index, index).takeIf { it in 0 until ComputerBlockEntity.MODULE_SLOTS }
-                        ?: index
-                    be.modules.setItem(slot, item)
-                }
-        }
+        // 带槽位号时按真实槽位放回；旧物品没有则按顺序（兼容拆了再放的旧物品）
+        val modules = cn.mykodb.graft.computer.SlottedItems.readRaw(tag, "modules", ComputerBlockEntity.MODULE_SLOTS)
+        if (modules.isEmpty()) return
+        for ((slot, item) in modules) be.modules.setItem(slot, item)
         be.setChanged()
     }
 

@@ -89,8 +89,8 @@ class DriveBankBlockEntity(pos: BlockPos, state: BlockState) :
         super.saveAdditional(output)
         output.putString("device_uuid", deviceUuid.toString())
         cn.mykodb.graft.computer.perm.OwnershipNbt.write(output, ownership)
-        val list = output.list("drives", ItemStack.CODEC)
-        for (item in drives.items) if (!item.isEmpty) list.add(item)
+        // 空槽跳过 + 槽位号一起落盘：否则读档按顺序回填会让后面的盘整体前移
+        cn.mykodb.graft.computer.SlottedItems.write(output, "drives", drives.items)
     }
 
     override fun loadAdditional(input: ValueInput) {
@@ -99,10 +99,8 @@ class DriveBankBlockEntity(pos: BlockPos, state: BlockState) :
             ?.let { runCatching { java.util.UUID.fromString(it) }.getOrNull() }
             ?: java.util.UUID.randomUUID()
         ownership = cn.mykodb.graft.computer.perm.OwnershipNbt.read(input)
-        var index = 0
-        for (item in input.listOrEmpty("drives", ItemStack.CODEC)) {
-            if (index >= SLOTS) break
-            drives.setItem(index++, item.copy())
+        cn.mykodb.graft.computer.SlottedItems.load(input, "drives", drives.items) { slot, item ->
+            drives.setItem(slot, item)
         }
     }
 
