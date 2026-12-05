@@ -13,20 +13,22 @@ import cn.mykodb.graft.computer.wireless.WirelessMode
 import cn.mykodb.graft.computer.wireless.WirelessSpec
 import cn.mykodb.graft.registry.ModItems
 import cn.mykodb.graft.registry.ModBlocks
-import com.mojang.serialization.MapCodec
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.core.Holder
+import net.minecraft.core.registries.Registries
+import net.minecraft.gametest.framework.FunctionGameTestInstance
 import net.minecraft.gametest.framework.GameTestHelper
-import net.minecraft.gametest.framework.GameTestInstance
 import net.minecraft.gametest.framework.TestData
 import net.minecraft.gametest.framework.TestEnvironmentDefinition
-import net.minecraft.network.chat.Component
-import net.minecraft.network.chat.MutableComponent
 import net.minecraft.resources.Identifier
+import net.minecraft.resources.ResourceKey
 import net.minecraft.world.level.Level
 import net.neoforged.neoforge.event.RegisterGameTestsEvent
+import net.neoforged.neoforge.registries.DeferredRegister
 import java.util.UUID
+import java.util.function.Consumer
+import java.util.function.Supplier
 
 /**
  * 无头游戏内测试（`./gradlew --offline runGameTestServer`）。
@@ -34,15 +36,44 @@ import java.util.UUID
  * 这些用例在真实服务端世界里跑：方块实体注册、维度判断、tick、存档这些
  * "必须有世界才能验"的东西走这里；纯逻辑仍放 `src/test`（JUnit）。
  *
- * MC 26.1 的 gametest 是数据驱动的，没有 `@GameTest` 注解了，
- * 所以用例在模组总线事件里注册成 [GameTestInstance]。
+ * MC 26.1 的 gametest 是数据驱动的，没有 `@GameTest` 注解了。
+ *
+ * **为什么要用 [FunctionGameTestInstance]**：`test_instance` 是网络同步注册表，
+ * 服务端打包每个用例时要用 `test_instance_type` 注册表里的 codec 把它序列化。
+ * 自定义 `GameTestInstance` 子类没法给这个内置注册表加 codec（`MapCodec.unit` 是
+ * 未注册的 Direct holder），会在客户端连不上时 `Failed to serialize` 卡死。
+ * `function` 是内置注册好的 codec 类型，所以把用例体注册成 `test_function` 条目、
+ * 用 [FunctionGameTestInstance] 包一层就既能跑又能同步。
  */
 object GraftGameTests {
 
+    /** 每个用例体注册成 `test_function` 里的一个条目；键由用例名推到。 */
+    private val funcs: DeferredRegister<Consumer<GameTestHelper>> =
+        DeferredRegister.create(Registries.TEST_FUNCTION, Graft.MOD_ID)
+
     /** 在模组构造期挂到 mod 总线。 */
     fun attach(modEventBus: net.neoforged.bus.api.IEventBus) {
+        funcs.register(modEventBus)
+
+        // 每个注册都被包成 Supplier lambda，避免 Kotlin 在 Supplier / Function 两个重载间歧义。
+        funcs.register("ap_registers", Supplier { Consumer(::apRegisters) })
+        funcs.register("ap_grant_after_approve", Supplier { Consumer(::apGrantAfterApprove) })
+        funcs.register("ap_remote_device_e2e", Supplier { Consumer(::apRemoteDeviceEndToEnd) })
+        funcs.register("ap_remote_needs_cable", Supplier { Consumer(::apRemoteNeedsCable) })
+        funcs.register("wireless_distance_gate", Supplier { Consumer(::wirelessDistanceGate) })
+        funcs.register("wireless_session_lifecycle", Supplier { Consumer(::wirelessSessionLifecycle) })
+        funcs.register("mount_requires_net", Supplier { Consumer(::mountRequiresNet) })
+        funcs.register("mount_over_wireless", Supplier { Consumer(::mountOverWireless) })
+        funcs.register("boot_smoke", Supplier { Consumer(::bootSmoke) })
+        funcs.register("firmware_boots_custom", Supplier { Consumer(::firmwareBootsCustom) })
+        funcs.register("no_firmware_no_boot", Supplier { Consumer(::noFirmwareNoBoot) })
+        funcs.register("loot_firmware_in_chests", Supplier { Consumer(::lootFirmwareInChests) })
+
         modEventBus.addListener<RegisterGameTestsEvent> { event -> register(event) }
     }
+
+    private fun fnKey(name: String): ResourceKey<Consumer<GameTestHelper>> =
+        ResourceKey.create(Registries.TEST_FUNCTION, Identifier.fromNamespaceAndPath(Graft.MOD_ID, name))
 
     private fun register(event: RegisterGameTestsEvent) {
         // 无环境（不做天气/时间等预设）；用例自己摆方块
@@ -51,8 +82,8 @@ object GraftGameTests {
             TestEnvironmentDefinition.AllOf(listOf()),
         )
 
-        fun test(name: String, body: (GameTestHelper) -> Unit) {
-            val data = TestData(
+        fun test(name: String) {
+            val data = TestData<Holder<TestEnvironmentDefinition<*>>>(
                 env,
                 Identifier.withDefaultNamespace("empty"),
                 200,   // maxTicks
@@ -61,22 +92,22 @@ object GraftGameTests {
             )
             event.registerTest(
                 Identifier.fromNamespaceAndPath(Graft.MOD_ID, name),
-                GraftTestInstance(data, body),
+                FunctionGameTestInstance(fnKey(name), data),
             )
         }
 
-        test("ap_registers", ::apRegisters)
-        test("ap_grant_after_approve", ::apGrantAfterApprove)
-        test("ap_remote_device_e2e", ::apRemoteDeviceEndToEnd)
-        test("ap_remote_needs_cable", ::apRemoteNeedsCable)
-        test("wireless_distance_gate", ::wirelessDistanceGate)
-        test("wireless_session_lifecycle", ::wirelessSessionLifecycle)
-        test("mount_requires_net", ::mountRequiresNet)
-        test("mount_over_wireless", ::mountOverWireless)
-        test("boot_smoke", ::bootSmoke)
-        test("firmware_boots_custom", ::firmwareBootsCustom)
-        test("no_firmware_no_boot", ::noFirmwareNoBoot)
-        test("loot_firmware_in_chests", ::lootFirmwareInChests)
+        test("ap_registers")
+        test("ap_grant_after_approve")
+        test("ap_remote_device_e2e")
+        test("ap_remote_needs_cable")
+        test("wireless_distance_gate")
+        test("wireless_session_lifecycle")
+        test("mount_requires_net")
+        test("mount_over_wireless")
+        test("boot_smoke")
+        test("firmware_boots_custom")
+        test("no_firmware_no_boot")
+        test("loot_firmware_in_chests")
     }
 
     // ------------------------------------------------------------ 用例
@@ -536,19 +567,5 @@ object GraftGameTests {
         }
         helper.assertTrue(found, "simple_dungeon 滚 200 次都没固件，修饰器没生效")
         helper.succeed()
-    }
-
-    /** 一个用例 = 一段代码；结构/环境由注册时给的数据决定。 */
-    private class GraftTestInstance(
-        data: TestData<Holder<TestEnvironmentDefinition<*>>>,
-        private val body: (GameTestHelper) -> Unit,
-    ) : GameTestInstance(data) {
-
-        override fun run(helper: GameTestHelper) = body(helper)
-
-        /** 这些用例只在代码里注册，不需要序列化回数据包。 */
-        override fun codec(): MapCodec<out GameTestInstance> = MapCodec.unit(this)
-
-        override fun typeDescription(): MutableComponent = Component.literal("graft")
     }
 }
