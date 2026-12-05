@@ -563,7 +563,10 @@ class LuaComputerTaskTest {
 
             task.feedShell("ls")
             pump()
-            assertTrue(rows().any { it.trim() == "a.txt  dir/" }, "根目录应同时列出文件和目录（目录带 /）：${rows().takeLast(3)}")
+            assertTrue(
+                rows().any { it.trim() == "a.txt  dir/  rom/" },
+                "根目录应同时列出文件和目录（目录带 /）：${rows().takeLast(3)}",
+            )
 
             // 以前 cwd 会被拼两次（dir/dir/），进目录后 ls 是空的
             task.feedShell("cd dir")
@@ -590,6 +593,58 @@ class LuaComputerTaskTest {
             task.feedShell("pwd")
             pump()
             assertTrue(rows().any { it.trim() == "dir/sub" }, "应能直接 cd 进二级目录：${rows().takeLast(3)}")
+        }
+    }
+
+    @Test
+    fun `根目录 ls 应看得见 rom，能 cd 进去并列固件`() {
+        val files = mutableMapOf("a.txt" to "A")
+        LuaScheduler(SchedulerConfig(poolSize = 1, perComputerMs = 50, globalMsPerTick = 100)).use { scheduler ->
+            val id = UUID.randomUUID()
+            val task = LuaComputerTask("test", MountedSource(listOf(Mount("/", FakeProvider(files))))).apply {
+                capabilities = setOf("terminal", "drive")
+                hasTerminal = true
+                firmware = cn.mykodb.graft.computer.firmware.FirmwareView.default()
+            }
+            scheduler.register(id, task)
+            fun pump(times: Int = 3) {
+                repeat(times) {
+                    scheduler.post(id, "frame")
+                    scheduler.onServerTick()
+                    awaitSettled(scheduler)
+                }
+            }
+            scheduler.post(id, "boot")
+            scheduler.onServerTick()
+            awaitSettled(scheduler)
+            pump(10)
+
+            fun rows(): List<String> = stripStyleTokens(task.outputText())
+                .lines().map { it.trimEnd() }.filter { it.isNotEmpty() }
+
+            task.feedShell("ls")
+            pump()
+            assertTrue(rows().any { it.trim() == "a.txt  rom/" }, "盘根应把 rom 当目录列出来：${rows().takeLast(3)}")
+
+            task.feedShell("cd rom")
+            pump()
+            task.feedShell("ls")
+            pump()
+            assertTrue(
+                rows().any { it.contains("gsh.lua") && it.contains("edit.lua") },
+                "cd rom 后应列出固件文件：${rows().takeLast(3)}",
+            )
+
+            task.feedShell("cat init.lua")
+            pump()
+            assertTrue(rows().any { it.contains("/rom/gsh.lua") }, "在 /rom 里 cat 相对路径应读到固件：${rows().takeLast(3)}")
+            assertFalse(rows().any { it.startsWith("cat: no such file") }, "不应报找不到文件：${rows().takeLast(3)}")
+
+            task.feedShell("cd ..")
+            pump()
+            task.feedShell("pwd")
+            pump()
+            assertTrue(rows().takeLast(2).any { it.trim() == "/" }, "cd .. 应回到根：${rows().takeLast(3)}")
         }
     }
 }

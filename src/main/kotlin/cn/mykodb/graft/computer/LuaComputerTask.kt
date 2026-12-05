@@ -965,18 +965,30 @@ class LuaComputerTask(
             },
             listFiles = { source.list() + "rom/" },
             listPath = { path ->
+                val disk = resolveDiskPath(path)
                 when {
-                    RomPaths.isRom(path) -> romList(path) ?: emptyList()
-                    else -> source.list(resolveDiskPath(path))
+                    RomPaths.isRom(disk) -> romList(disk) ?: emptyList()
+                    else -> {
+                        val entries = source.list(disk)
+                        // 盘根把 /rom 也当成一个目录列出来：shell 里 `ls` 才看得到它、进而 cd 进去
+                        if (disk.isEmpty() && "rom/" !in entries) (entries + "rom/").sorted() else entries
+                    }
                 }
             },
-            readFile = { path -> if (RomPaths.isRom(path)) readRom(path) else diskRead(path) },
+            readFile = { path ->
+                val disk = resolveDiskPath(path)
+                if (RomPaths.isRom(disk)) readRom(disk) else source.read(disk)
+            },
             currentCwd = { cwd },
             changeCwd = { next ->
                 // 目标是盘根：直接进入，无需校验
                 val target = if (next.trim() == "/") "" else normalizeCwdPath(next.trim())
                 if (target.isEmpty()) {
                     cwd = ""
+                    null
+                } else if (target == RomPaths.PREFIX) {
+                    // 固件目录：只读，但可以 cd 进去看
+                    cwd = target
                     null
                 } else {
                     // 目录是隐式的：能列出东西就算存在（空目录在这个模型里不存在）
@@ -1190,8 +1202,11 @@ class LuaComputerTask(
         box.dispatch("key", keyArgs(key), deadlineNanos = deadlineNanos, abort = abort)
 
     /** 读脚本：`/rom/…` 走固件 ROM，其它按相对/绝对路径解析到盘。 */
-    private fun readScript(path: String): String? =
-        if (RomPaths.isRom(path)) readRom(path) else diskRead(path)
+    private fun readScript(path: String): String? {
+        // 先按 cwd 解析：在 /rom 里 `run gsh.lua` 也要能读到固件
+        val disk = resolveDiskPath(path)
+        return if (RomPaths.isRom(disk)) readRom(disk) else diskRead(path)
+    }
 
     /**
      * 盘上的路径解析：`/…` 开头 = 绝对（去前导斜杠）；否则相对 `cwd`。
