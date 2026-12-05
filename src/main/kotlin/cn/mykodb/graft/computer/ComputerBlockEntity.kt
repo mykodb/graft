@@ -898,8 +898,15 @@ class ComputerBlockEntity(pos: BlockPos, state: BlockState) :
         super.saveAdditional(output)
         output.putString("device_uuid", deviceUuid.toString())
         val list = output.list("modules", net.minecraft.world.item.ItemStack.CODEC)
-        // 空槽（air）不能写进 ItemStack 列表，跳过
-        for (item in modules.items) if (!item.isEmpty) list.add(item)
+        // 空槽（air）不能写进 ItemStack 列表，跳过；但要同时记住槽位号，
+        // 否则读档时按顺序回填会让模块整体错位（硬盘/固件跑到别的槽）。
+        val slots = output.list("module_slots", com.mojang.serialization.Codec.INT)
+        modules.items.forEachIndexed { index, item ->
+            if (!item.isEmpty) {
+                list.add(item)
+                slots.add(index)
+            }
+        }
         output.putInt("face_modes", faceModes)
         cn.mykodb.graft.computer.perm.OwnershipNbt.write(output, ownership)
         image?.let { output.putString("image", it) }
@@ -913,10 +920,15 @@ class ComputerBlockEntity(pos: BlockPos, state: BlockState) :
         deviceUuid = input.getStringOr("device_uuid", "").takeIf { it.isNotBlank() }
             ?.let { runCatching { java.util.UUID.fromString(it) }.getOrNull() }
             ?: java.util.UUID.randomUUID()
+        // 新格式：module_slots 记录每个物品的真实槽位号，按槽位精确回填。
+        // 旧存档没有 module_slots，退回"按顺序填"（旧存档本身已错位，无法恢复，但不会更糟）。
+        val slotList = input.listOrEmpty("module_slots", com.mojang.serialization.Codec.INT).toList()
         var index = 0
         for (item in input.listOrEmpty("modules", net.minecraft.world.item.ItemStack.CODEC)) {
             if (index >= MODULE_SLOTS) break
-            modules.setItem(index++, item.copy())
+            val target = slotList.getOrNull(index)?.takeIf { it in 0 until MODULE_SLOTS } ?: index
+            modules.setItem(target, item.copy())
+            index++
         }
         faceModes = input.getIntOr("face_modes", FaceModes.ALL_BOTH)
         ownership = cn.mykodb.graft.computer.perm.OwnershipNbt.read(input)

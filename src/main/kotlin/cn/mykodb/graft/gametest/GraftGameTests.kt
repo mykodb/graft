@@ -68,6 +68,7 @@ object GraftGameTests {
         funcs.register("firmware_boots_custom", Supplier { Consumer(::firmwareBootsCustom) })
         funcs.register("no_firmware_no_boot", Supplier { Consumer(::noFirmwareNoBoot) })
         funcs.register("loot_firmware_in_chests", Supplier { Consumer(::lootFirmwareInChests) })
+        funcs.register("module_slots_survive_reload", Supplier { Consumer(::moduleSlotsSurviveReload) })
 
         modEventBus.addListener<RegisterGameTestsEvent> { event -> register(event) }
     }
@@ -108,6 +109,7 @@ object GraftGameTests {
         test("firmware_boots_custom")
         test("no_firmware_no_boot")
         test("loot_firmware_in_chests")
+        test("module_slots_survive_reload")
     }
 
     // ------------------------------------------------------------ 用例
@@ -566,6 +568,65 @@ object GraftGameTests {
             if (!found && firmwareOf(roll("minecraft:chests/simple_dungeon")) != null) found = true
         }
         helper.assertTrue(found, "simple_dungeon 滚 200 次都没固件，修饰器没生效")
+        helper.succeed()
+    }
+    /**
+     * 存档往返：模块/硬盘/固件必须回到原槽位。
+     * 旧实现在存盘时跳过空槽、读档时按顺序回填，中间有空槽就会整体错位
+     * （装了几个模块 + 硬盘在 5 号、固件在 6 号，重启后硬盘跑到 4 号）。
+     */
+    private fun moduleSlotsSurviveReload(helper: GameTestHelper) {
+        val level = helper.level
+        val registries = level.registryAccess()
+        val pos = helper.absolutePos(BlockPos(0, 5, 0))
+        level.setBlockAndUpdate(pos, ModBlocks.COMPUTER.get().defaultBlockState())
+        val pc = assertBlockEntity<ComputerBlockEntity>(level, pos)
+
+        // 只在 0/1 装模块，2–4 留空，5 号硬盘、6 号固件——正好制造中间空档
+        pc.modules.setItem(0, net.minecraft.world.item.ItemStack(ModItems.CPU_U1.get()))
+        pc.modules.setItem(1, net.minecraft.world.item.ItemStack(ModItems.RAM.get()))
+        pc.modules.setItem(
+            cn.mykodb.graft.computer.ComputerBlockEntity.DRIVE_SLOT,
+            net.minecraft.world.item.ItemStack(ModItems.DRIVE.get()),
+        )
+        pc.modules.setItem(
+            cn.mykodb.graft.computer.ComputerBlockEntity.FIRMWARE_SLOT,
+            net.minecraft.world.item.ItemStack(ModItems.FIRMWARE.get()),
+        )
+
+        val tag = pc.saveWithFullMetadata(registries)
+
+        // 换个干净方块实体读回
+        level.setBlockAndUpdate(pos, ModBlocks.COMPUTER.get().defaultBlockState())
+        val reloaded = assertBlockEntity<ComputerBlockEntity>(level, pos)
+        reloaded.loadWithComponents(
+            net.minecraft.world.level.storage.TagValueInput.create(
+                net.minecraft.util.ProblemReporter.DISCARDING, registries, tag,
+            ),
+        )
+
+        helper.assertTrue(
+            reloaded.modules.getItem(0).item === ModItems.CPU_U1.get(),
+            "槽 0 应是 CPU，实际 ${reloaded.modules.getItem(0)}",
+        )
+        helper.assertTrue(
+            reloaded.modules.getItem(1).item === ModItems.RAM.get(),
+            "槽 1 应是 RAM，实际 ${reloaded.modules.getItem(1)}",
+        )
+        for (empty in 2..4) {
+            helper.assertTrue(
+                reloaded.modules.getItem(empty).isEmpty,
+                "槽 $empty 应该还是空的，实际 ${reloaded.modules.getItem(empty)}",
+            )
+        }
+        helper.assertTrue(
+            reloaded.modules.getItem(ComputerBlockEntity.DRIVE_SLOT).item is cn.mykodb.graft.computer.drive.DriveItem,
+            "硬盘应该还在 ${ComputerBlockEntity.DRIVE_SLOT} 号槽，实际 ${reloaded.modules.getItem(ComputerBlockEntity.DRIVE_SLOT)}",
+        )
+        helper.assertTrue(
+            reloaded.modules.getItem(ComputerBlockEntity.FIRMWARE_SLOT).item is cn.mykodb.graft.computer.firmware.FirmwareItem,
+            "固件应该还在 ${ComputerBlockEntity.FIRMWARE_SLOT} 号槽，实际 ${reloaded.modules.getItem(ComputerBlockEntity.FIRMWARE_SLOT)}",
+        )
         helper.succeed()
     }
 }
