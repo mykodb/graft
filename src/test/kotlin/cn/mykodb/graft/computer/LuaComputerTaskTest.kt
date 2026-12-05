@@ -534,4 +534,62 @@ class LuaComputerTaskTest {
             )
         }
     }
+
+    @Test
+    fun `ls 能看见目录，cd 能进目录且 pwd 正确`() {
+        val files = mutableMapOf("a.txt" to "A", "dir/b.txt" to "B", "dir/sub/c.txt" to "C")
+        LuaScheduler(SchedulerConfig(poolSize = 1, perComputerMs = 50, globalMsPerTick = 100)).use { scheduler ->
+            val id = UUID.randomUUID()
+            val task = LuaComputerTask("test", MountedSource(listOf(Mount("/", FakeProvider(files))))).apply {
+                capabilities = setOf("terminal", "drive")
+                hasTerminal = true
+                firmware = cn.mykodb.graft.computer.firmware.FirmwareView.default()
+            }
+            scheduler.register(id, task)
+            fun pump(times: Int = 3) {
+                repeat(times) {
+                    scheduler.post(id, "frame")
+                    scheduler.onServerTick()
+                    awaitSettled(scheduler)
+                }
+            }
+            scheduler.post(id, "boot")
+            scheduler.onServerTick()
+            awaitSettled(scheduler)
+            pump(10)
+
+            fun rows(): List<String> = stripStyleTokens(task.outputText())
+                .lines().map { it.trimEnd() }.filter { it.isNotEmpty() }
+
+            task.feedShell("ls")
+            pump()
+            assertTrue(rows().any { it.trim() == "a.txt  dir/" }, "根目录应同时列出文件和目录（目录带 /）：${rows().takeLast(3)}")
+
+            // 以前 cwd 会被拼两次（dir/dir/），进目录后 ls 是空的
+            task.feedShell("cd dir")
+            pump()
+            task.feedShell("ls")
+            pump()
+            assertTrue(
+                rows().any { it.contains("b.txt") && it.contains("sub/") },
+                "进目录后 ls 应列出该目录的内容：${rows().takeLast(3)}",
+            )
+
+            task.feedShell("pwd")
+            pump()
+            assertTrue(rows().any { it.trim() == "dir" }, "pwd 应显示当前目录：${rows().takeLast(3)}")
+
+            task.feedShell("cd ..")
+            pump()
+            task.feedShell("pwd")
+            pump()
+            assertTrue(rows().takeLast(2).any { it.trim() == "/" }, "cd .. 应回到根：${rows().takeLast(3)}")
+
+            task.feedShell("cd dir/sub")
+            pump()
+            task.feedShell("pwd")
+            pump()
+            assertTrue(rows().any { it.trim() == "dir/sub" }, "应能直接 cd 进二级目录：${rows().takeLast(3)}")
+        }
+    }
 }

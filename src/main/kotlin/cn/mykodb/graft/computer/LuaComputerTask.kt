@@ -979,8 +979,8 @@ class LuaComputerTask(
                     cwd = ""
                     null
                 } else {
-                    // "目录"在这里 = 文件路径前缀；存在任意文件以 target/ 开头就算目录有效
-                    val exists = source.list().any { it.startsWith("$target/") || it == target }
+                    // 目录是隐式的：能列出东西就算存在（空目录在这个模型里不存在）
+                    val exists = source.list(target).isNotEmpty()
                     if (!exists) "no such directory: $next"
                     else {
                         cwd = target

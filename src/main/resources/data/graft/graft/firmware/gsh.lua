@@ -39,13 +39,8 @@ local function split_args(text)
     return parts
 end
 
--- 相对路径基于 cwd 补齐（和运行时解析一致，给 help/回显用，不必处理 /rom）
-local function qualify(path)
-    if path:match("^/") or path == "rom/" or path:find("^rom/", 1) then return path end
-    local base = sys.cwd() or ""
-    if base == "" then return path end
-    return base .. "/" .. path
-end
+-- 路径一律原样交给宿主：fs.* / run / sys.cd 都按 sys.cwd() 解析相对路径。
+-- gsh 以前在这里再拼一次 cwd，进目录后会变成 dir/dir/xxx，`ls` 就一片空。
 
 -- ---------- 交互式 Lua REPL（state + helpers 先于命令表定义，供 command["lua"] 闭包捕获） ----------
 
@@ -123,6 +118,7 @@ command["help"] = function()
     term.write("  ls [dir]          list files\r\n")
     term.write("  cd <dir>          change directory\r\n")
     term.write("  cat <file>        print file\r\n")
+    term.write("  pwd               print current directory\r\n")
     term.write("  edit <file>       edit file\r\n")
     term.write("  run <file> [args] run a program\r\n")
     term.write("  lua               interactive Lua REPL\r\n")
@@ -132,7 +128,7 @@ end
 
 command["ls"] = function(args)
     local dir = args[1]
-    local target = qualify(dir or "")
+    local target = dir or ""
     local list = fs.list(target)
     if list == nil or #list == 0 then
         term.write("(empty)\r\n")
@@ -151,12 +147,18 @@ command["cd"] = function(args)
     if not ok then term.write("cd: " .. tostring(err) .. "\r\n") end
 end
 
+command["pwd"] = function()
+    local here = sys.cwd() or ""
+    if here == "" then here = "/" end
+    term.write(here .. "\r\n")
+end
+
 command["cat"] = function(args)
     if #args == 0 then
         term.write("cat: usage: cat <file>\r\n")
         return
     end
-    local content = fs.read(qualify(args[1]))
+    local content = fs.read(args[1])
     if content == nil then
         term.write("cat: no such file: " .. args[1] .. "\r\n")
     else
@@ -170,7 +172,7 @@ command["edit"] = function(args)
         term.write("edit: usage: edit <file>\r\n")
         return
     end
-    local code, err = run("/rom/edit.lua", { qualify(args[1]) })
+    local code, err = run("/rom/edit.lua", { args[1] })
     if type(code) ~= "number" then
         term.write("edit: " .. tostring(err or "no such file") .. "\r\n")
     else
@@ -184,10 +186,6 @@ command["run"] = function(args)
         return
     end
     local path = args[1]
-    if not path:match("^/") and not path:find("^rom/", 1) then
-        local base = sys.cwd() or ""
-        if base ~= "" then path = base .. "/" .. path end
-    end
     local argv = {}
     for i = 2, #args do argv[#argv + 1] = args[i] end
     local code, err
