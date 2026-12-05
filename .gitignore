@@ -44,3 +44,7 @@ artwork/
 .kotlin/
 /docs/
 /tools/vt/build/
+
+# 临时编译校验目录
+/.tcheck/
+/.tcheck2/

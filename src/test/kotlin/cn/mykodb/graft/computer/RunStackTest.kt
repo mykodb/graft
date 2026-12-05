@@ -18,7 +18,7 @@ class RunStackTest {
             queue = { it() },
             onHandler = { _, _, _ -> },
             capabilities = { setOf("drive") },
-            spawner = { path, _ -> if (files.containsKey(path)) null else "no such file: $path" },
+            spawnerProvider = { { path, _: org.luaj.vm2.LuaValue? -> if (files.containsKey(path)) null else "no such file: $path" } },
             exitHandler = { code -> box.setExitCode(code) },
         )
         box = LuaSandbox(sink = { lines.add(it) }, installApi = api::install)

@@ -35,8 +35,11 @@ class LuaSystemApi(
     /**
      * 宿主支持"子程序"时安装：返回 null = 可以启动，返回字符串 = 预检失败原因。
      * 安装后 `run()` 会挂起父程序，等子程序结束再把退出码塞回来。
+     *
+     * 用 provider 而不是直接存函数：宿主的 spawner 是在 [LuaSandbox] 创建**之后**才赋值的
+     * （沙箱要先构造才能传给 onHandler 等回调），构造时取值会把 null 冻住。
      */
-    private val spawner: ((String, LuaValue?) -> String?)? = null,
+    private val spawnerProvider: () -> ((String, LuaValue?) -> String?)? = { null },
     private val dofileFile: (String) -> Pair<org.luaj.vm2.LuaValue?, String?> = { _ -> null to "no such file" },
     private val writeFile: (String, String) -> cn.mykodb.graft.computer.drive.WriteResult =
         { _, _ -> cn.mykodb.graft.computer.drive.WriteResult.NO_DRIVE },
@@ -348,7 +351,7 @@ class LuaSystemApi(
         globals.set("run", fn { args ->
             val path = args.arg1().checkjstring()
             val argValue = if (args.narg() >= 2) args.arg(2) else null
-            val spawner = spawner
+            val spawner = spawnerProvider()
             if (spawner != null) {
                 val pre = spawner(path, argValue)
                 if (pre != null) {

@@ -161,8 +161,11 @@ class LuaSandbox(
 
             // 当前线程跑完了：main chunk 的 return n 也算退出码
             if (result.narg() >= 2 && result.arg(2).isnumber()) lastProgramCode = result.arg(2).toint()
-            // 退作用域拿退出码，有父程序就恢复它
-            val code = clearProgramScope() ?: lastProgramCode ?: 0
+            // 退作用域拿退出码，有父程序就恢复它。
+            // 常驻程序（跑完但仍注册着事件的脚本）保留作用域：它们靠 handler 继续活着，
+            // 不能因为 main chunk 返回就一并清掉（否则 tick/key 订阅当场失效）。
+            val code = (if (programScopeHandlerCount() > 0) lastProgramCode else clearProgramScope())
+                ?: lastProgramCode ?: 0
             lastProgramCode = code
             val parent = suspendedParents.removeLastOrNull()
             programThread = parent

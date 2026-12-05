@@ -701,7 +701,22 @@ class LuaComputerTask(
 
         box.pushProgramScope()
         box.lastProgramCode = null
-        val error = box.run(romBoot, deadlineNanos = deadlineNanos, abort = abort)
+        // 必须用 startProgram（协程）而不是 run（同步 invoke）：
+        // /rom/init.lua 里的 `run("/rom/gsh.lua")` 走 spawner → coroutine.yield("spawn")，
+        // 同步 invoke 接不住这个 yield，gsh 主体永远不会执行（屏幕空、标题"运行中"）。
+        // 开机预算：固件（init.lua + gsh.lua）是一次性有界加载，实测 12~20ms，
+        // 而每 tick 的常规预算只有 cpuBudgetMs（默认 2ms）。用常规预算开机必然
+        // "script exceeded time budget"→ gsh 起不来（屏幕空、标题一直"运行中"）。
+        // 这里给 boot 一条独立的宽预算，不挤占之后的运行时预算。
+        val bootDeadline = maxOf(deadlineNanos, System.nanoTime() + BOOT_BUDGET_NANOS)
+        // 嵌套的 dofile / runFile 也读 activeDeadlineNanos，开机期间一并放宽
+        val savedDeadline = activeDeadlineNanos
+        activeDeadlineNanos = bootDeadline
+        val error = try {
+            box.startProgram(romBoot, frameCount, deadlineNanos = bootDeadline, abort = abort)
+        } finally {
+            activeDeadlineNanos = savedDeadline
+        }
         if (error != null) {
             // 固件自身坏了：没有急救 shell，停下来等人处理
             append("[firmware] $error")
@@ -996,6 +1011,8 @@ class LuaComputerTask(
             },
             umountFs = { path -> onUmountFs?.invoke(path) ?: false },
             capabilities = { capabilities },
+            // 延迟取：box.spawner 在 LuaSandbox 构造之后才赋值
+            spawnerProvider = { box.spawner },
             cols = terminal.cols,
             rows = terminal.rows,
         )
@@ -1254,6 +1271,9 @@ class LuaComputerTask(
 
         /** 帧粘滞最长时间：超过就让客户端看到当前状态，避免连续输出时画面冻死。 */
         const val VIEW_HOLD_NANOS = 150_000_000L
+
+        /** 开机（固件加载）的独立预算：固件是一次性有界加载，不受每 tick 的 2ms 限制。 */
+        const val BOOT_BUDGET_NANOS = 500_000_000L
 
         /** 每 tick 最多合成音数量。 */
         const val MAX_TONES_PER_TICK = 8

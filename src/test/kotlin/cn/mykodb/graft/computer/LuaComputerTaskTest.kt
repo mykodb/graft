@@ -83,4 +83,29 @@ class LuaComputerTaskTest {
             assertTrue(task.outputText().contains("budget"), "应记录超时：${task.outputText()}")
         }
     }
+
+    @Test
+    fun `真机固件完整开机应落到 gsh 提示符（无盘）`() {
+        LuaScheduler(SchedulerConfig(poolSize = 1, perComputerMs = 2000, globalMsPerTick = 4000)).use { scheduler ->
+            val id = UUID.randomUUID()
+            // 没有盘：source 是空的（对应玩家截图里的 "drive unformatted"）
+            val task = LuaComputerTask("boot-nodisk", FakeSource(emptyMap())).apply {
+                capabilities = setOf("terminal", "drive")
+                hasTerminal = true
+                firmware = cn.mykodb.graft.computer.firmware.FirmwareView.default()
+            }
+            scheduler.register(id, task)
+            scheduler.post(id, "boot")
+            scheduler.onServerTick()
+            awaitSettled(scheduler)
+            // 之后每轮喂 frame，让 resumeProgram 续上 run(gsh) 拉起的子程序
+            repeat(10) {
+                scheduler.post(id, "frame")
+                scheduler.onServerTick()
+                awaitSettled(scheduler)
+            }
+            val out = task.outputText()
+            assertTrue(out.contains("gsh>"), "开机后应出现 gsh 提示符，实际输出=\n$out")
+        }
+    }
 }
