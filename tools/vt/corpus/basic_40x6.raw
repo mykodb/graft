@@ -1,0 +1,4 @@
+[1;1H[31mRED[0m [32mGREEN[0m
+[2;1Hplain text with [1mbold[0m and [4munderline[0m
+[3;1H[Kerase to end[2K
+[4;1H[44m bg [0m [38;5;196m256[0m [38;2;1;2;3mtrue[0m
