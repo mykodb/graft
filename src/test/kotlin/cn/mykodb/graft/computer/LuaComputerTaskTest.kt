@@ -359,6 +359,67 @@ class LuaComputerTaskTest {
         }
     }
 
+    @Test
+    fun `开机同一次唤醒里按下的键不应超预算`() {
+        LuaScheduler(SchedulerConfig(poolSize = 1, perComputerMs = 1, globalMsPerTick = 1)).use { scheduler ->
+            val id = UUID.randomUUID()
+            val task = LuaComputerTask("probe-boot-key", FakeSource(emptyMap())).apply {
+                capabilities = setOf("terminal", "drive")
+                hasTerminal = true
+                firmware = cn.mykodb.graft.computer.firmware.FirmwareView.default()
+            }
+            scheduler.register(id, task)
+            scheduler.post(id, "boot")
+            // 玩家一开屏就敲键：输入与开机落在同一次唤醒
+            task.feedInput("a")
+            scheduler.onServerTick()
+            awaitSettled(scheduler)
+            task.outputText()
+            assertFalse(
+                task.outputText().contains("time budget"),
+                "开机同拍按键不应超预算：${task.outputText()}",
+            )
+        }
+    }
+
+    @Test
+    fun `编辑器退出回 shell 后第一次敲键不应超预算`() {
+        LuaScheduler(SchedulerConfig(poolSize = 1, perComputerMs = 2, globalMsPerTick = 8)).use { scheduler ->
+            val id = UUID.randomUUID()
+            val task = LuaComputerTask("probe-exit-key", FakeSource(mapOf("a.txt" to ""))).apply {
+                capabilities = setOf("terminal", "drive")
+                hasTerminal = true
+                firmware = cn.mykodb.graft.computer.firmware.FirmwareView.default()
+            }
+            scheduler.register(id, task)
+            scheduler.post(id, "boot")
+            scheduler.onServerTick()
+            awaitSettled(scheduler)
+            repeat(3) { scheduler.post(id, "frame"); scheduler.onServerTick(); awaitSettled(scheduler) }
+
+            task.feedShell("edit a.txt")
+            repeat(3) { scheduler.post(id, "frame"); scheduler.onServerTick(); awaitSettled(scheduler) }
+
+            task.feedInput("ab")
+            repeat(3) { scheduler.post(id, "frame"); scheduler.onServerTick(); awaitSettled(scheduler) }
+
+            // Ctrl+S 保存
+            task.feedInput("\u0013")
+            repeat(3) { scheduler.post(id, "frame"); scheduler.onServerTick(); awaitSettled(scheduler) }
+
+            // Ctrl+D 退出编辑器
+            task.feedInput("\u0004")
+            repeat(3) { scheduler.post(id, "frame"); scheduler.onServerTick(); awaitSettled(scheduler) }
+
+            // 回到 shell 后敲的第一个字符
+            task.feedInput("x")
+            repeat(3) { scheduler.post(id, "frame"); scheduler.onServerTick(); awaitSettled(scheduler) }
+            task.outputText()
+            val out = task.outputText()
+            assertFalse(out.contains("time budget"), "退出编辑器后首键不应超预算：$out")
+        }
+    }
+
     /** 取正文第一行的可见文本（去掉 § 样式令牌）。 */
     private fun bodyFirstRow(task: LuaComputerTask): String =
         task.terminalView(-1).output.lines().firstOrNull().orEmpty()

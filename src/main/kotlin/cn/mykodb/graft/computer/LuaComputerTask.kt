@@ -735,8 +735,12 @@ class LuaComputerTask(
         val error = try {
             box.startProgram(romBoot, frameCount, deadlineNanos = bootDeadline, abort = abort)
         } finally {
-            // 前台已放宽过就保留（开机期间的 dofile 也算前台），否则回到本次唤醒的原始截止
-            activeDeadlineNanos = maxOf(savedDeadline, foregroundLimitNanos)
+            // 开机自己就吃掉了整段唤醒（实测 12~20ms，远超每 tick 的 1~4ms），而同一次
+            // 唤醒里排队的按键/帧事件还在后面等着派发。若此时把截止时间退回原始值，
+            // 那些事件一进来就是超时状态——表现就是"开屏敲的第一个键必报
+            // gsh.lua:NNN script exceeded time budget"。
+            // 这里保留开机截止（它本身有界：BOOT_BUDGET_NANOS），失控仍由指令上限兜底。
+            activeDeadlineNanos = maxOf(bootDeadline, savedDeadline, foregroundLimitNanos)
         }
         if (error != null) {
             // 固件自身坏了：没有急救 shell，停下来等人处理
