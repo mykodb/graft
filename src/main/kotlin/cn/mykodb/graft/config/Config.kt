@@ -64,23 +64,6 @@ object Config {
         .comment("每 tick 最多从相邻方块拉多少 FE。")
         .defineInRange("power.maxPullPerTick", 1_000, 1, 1_000_000)
 
-    // 终端快捷键（客户端读取）：格式 "ctrl+t"、"shift+f1"、"alt+enter"
-    val keyTerminate = BUILDER
-        .comment("终止当前程序")
-        .define("keys.terminate", "ctrl+t")
-
-    val keyReboot = BUILDER
-        .comment("重启计算机")
-        .define("keys.reboot", "ctrl+r")
-
-    val keyShutdown = BUILDER
-        .comment("关机")
-        .define("keys.shutdown", "ctrl+s")
-
-    val keyClose = BUILDER
-        .comment("关闭界面（程序继续运行）")
-        .define("keys.close", "ctrl+w")
-
     val SPEC: ModConfigSpec = BUILDER.build()
 
     /** 从配置读出调度器参数（配置没加载时回落到默认值）。 */

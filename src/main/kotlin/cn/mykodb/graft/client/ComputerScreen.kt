@@ -100,8 +100,6 @@ class ComputerScreen(
     /** 渲染模式：0 服务端解析，1 客户端解析。 */
     private var renderMode = 0
 
-    /** 当前前台是不是编辑器（决定 Ctrl+S 归谁）。 */
-    private var editorOpen = false
     /** 客户端解析模式下的本地终端。 */
     private var localTerminal: cn.mykodb.graft.computer.terminal.AnsiTerminal? = null
     /** 客户端解析模式下的本地滚动位置。-1 = 贴底。 */
@@ -180,7 +178,6 @@ class ComputerScreen(
         }
         // 关机/清屏后选区没意义，留着会出现一块高亮残留
         if (payload.status == "stopped" || view.output.isEmpty()) terminal.clearSelection()
-        editorOpen = payload.editor
         renderMode = view.mode
         if (view.mode == MODE_CLIENT) {
             val local = localTerminal ?: cn.mykodb.graft.computer.terminal.AnsiTerminal(view.cols, view.rows).also {
@@ -325,28 +322,14 @@ class ComputerScreen(
 
     override fun isPauseScreen(): Boolean = false
 
-    /** 可配置的终端快捷键（默认对齐 CC：Ctrl+T/R/S/W）。 */
-    private fun handleShortcuts(event: KeyEvent): Boolean {
-        val close = runCatching { cn.mykodb.graft.config.Config.keyClose.get() }.getOrDefault("ctrl+w")
-        val terminate = runCatching { cn.mykodb.graft.config.Config.keyTerminate.get() }.getOrDefault("ctrl+t")
-        val reboot = runCatching { cn.mykodb.graft.config.Config.keyReboot.get() }.getOrDefault("ctrl+r")
-        val shutdown = runCatching { cn.mykodb.graft.config.Config.keyShutdown.get() }.getOrDefault("ctrl+s")
-        when {
-            TerminalKeys.matches(event, close) -> { onClose(); return true }
-            TerminalKeys.matches(event, terminate) -> { sendAction(TerminalRequest.ACTION_TERMINATE); return true }
-            TerminalKeys.matches(event, reboot) -> { sendAction(TerminalRequest.ACTION_REBOOT); return true }
-            // 编辑器里 Ctrl+S 是"保存"，让给编辑器
-            !editorOpen && TerminalKeys.matches(event, shutdown) -> { sendAction(TerminalRequest.ACTION_SHUTDOWN); return true }
-        }
-        return false
-    }
-
     private fun sendAction(action: Int) {
         ClientPacketDistributor.sendToServer(ComputerTerminalRequestPayload(pos, TerminalRequest(action = action)))
     }
 
     override fun keyPressed(event: KeyEvent): Boolean {
-        // Esc 家族只用三个组合，不去抢 Ctrl+Q（XON）、Ctrl+[（ESC）这些程序要用的控制字符：
+        // 界面操作（终止/重启/关机/关闭）只走标题栏按钮，不再占键盘快捷键——
+        // 否则会和程序自己的组合键打架（典型：编辑器里 Ctrl+S 是保存，被界面抢去关机）。
+        // 键盘只保留 Esc 家族，且不去抢 Ctrl+Q（XON）、Ctrl+[（ESC）这些程序要用的控制字符：
         //   Ctrl+Esc  永远关界面
         //   Shift+Esc 恒定把 ESC 发给程序
         //   Esc       有程序占屏就发给程序，空闲就关界面
@@ -359,7 +342,6 @@ class ComputerScreen(
             }
             return true
         }
-        if (handleShortcuts(event)) return true
         if (event.isCopy() && terminal.hasSelection()) {
             Minecraft.getInstance().keyboardHandler.setClipboard(terminal.selectionText())
             terminal.clearSelection()
