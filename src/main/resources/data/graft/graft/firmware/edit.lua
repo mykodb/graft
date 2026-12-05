@@ -156,8 +156,10 @@ local function render()
     local vrow = 1
     for i = top, math.min(top + content - 1, #lines) do
         local raw = lines[i] or ""
-        -- 不换行，超宽按**显示列**截断（宽字符跨列就整字不显示）
-        local visible = take_cols(raw, cols - 1)
+        -- 不换行，超宽按**显示列**截断（宽字符跨列就整字不显示）。
+        -- 这里留满 cols 列：行尾多显示一个字符，光标才能停在最后一个字之后
+        -- （只留 cols-1 时，光标到达行尾会被终端 CUP 夹到最后一列，看起来"移不到字的末尾"）。
+        local visible = take_cols(raw, cols)
         if i == row then
             local cur = col
             if cur < 0 then cur = 0 end
@@ -174,16 +176,28 @@ local function render()
     end
 
     term.clear()
-    term.write(table.concat(buffer, "\r\n"))
-    -- 状态栏
-    term.write("\r\n\x1b[90m " .. path)
+    -- 正文写满 content 行；每行都显式 \x1b[K 擦到行尾，
+    -- 不靠 \r\n 顺推（行内内容变短时旧字符会留着）
+    for idx = 1, #buffer do
+        term.write(buffer[idx])
+        term.write("\x1b[K")
+        if idx < #buffer then term.write("\r\n") end
+    end
+    -- 状态栏：直接定位到最后一行，不再发 \r\n
+    -- （正文已经写满 rows-1 行，再换行会把光标推到屏幕外触发滚动，
+    -- 整屏上移一行 = 每次回车画面错位一行）
+    term.write("\x1b[" .. content + 1 .. ";1H\x1b[90m " .. path)
     term.write("   Ctrl+S 保存" .. (dirty and " *" or "") .. "   Ctrl+D 退出\x1b[0m")
 
-    -- 光标定位到当前行/列（setCursor 是 1 起的**显示列**，要把字节下标换算过去）
+    -- 光标定位到当前行/列（setCursor 是 1 起的**显示列**，要把字节下标换算过去）。
+    -- 列号夹到 cols：行尾光标 = 最后一个字之后的那一格，超出时停在最后一列。
     local cur = col
     if cur < 0 then cur = 0 end
     if cur > #cur_line() then cur = #cur_line() end
-    term.setCursor(col_of_byte(cur_line(), cur) + 1, row - top + 1)
+    local vcol = col_of_byte(cur_line(), cur) + 1
+    if vcol > cols then vcol = cols end
+    if vcol < 1 then vcol = 1 end
+    term.setCursor(vcol, row - top + 1)
 end
 
 local function save()

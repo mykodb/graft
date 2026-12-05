@@ -211,4 +211,42 @@ class LuaComputerTaskTest {
             assertTrue(out.contains("\u4e2d"), "中文应当出现在编辑器里，实际=\n$out")
         }
     }
+
+    /** 编辑器里回车：新行内容要落在下一行，不能把整屏往上顶。 */
+    @Test
+    fun `编辑器里回车不应把内容顶出屏幕`() {
+        LuaScheduler(SchedulerConfig(poolSize = 1, perComputerMs = 2000, globalMsPerTick = 4000)).use { scheduler ->
+            val id = UUID.randomUUID()
+            val task = LuaComputerTask("probe-enter", FakeSource(mapOf("a.txt" to "hello\nworld\n"))).apply {
+                capabilities = setOf("terminal", "drive")
+                hasTerminal = true
+                firmware = cn.mykodb.graft.computer.firmware.FirmwareView.default()
+            }
+            scheduler.register(id, task)
+            scheduler.post(id, "boot")
+            scheduler.onServerTick()
+            awaitSettled(scheduler)
+            repeat(3) { scheduler.post(id, "frame"); scheduler.onServerTick(); awaitSettled(scheduler) }
+
+            task.feedShell("edit a.txt")
+            repeat(3) { scheduler.post(id, "frame"); scheduler.onServerTick(); awaitSettled(scheduler) }
+
+            // 先把光标移到行尾（End），再回车
+            task.feedInput("\u001b[F")
+            repeat(2) { scheduler.post(id, "frame"); scheduler.onServerTick(); awaitSettled(scheduler) }
+            task.feedInput("\r")
+            repeat(2) { scheduler.post(id, "frame"); scheduler.onServerTick(); awaitSettled(scheduler) }
+            task.feedInput("abc")
+            repeat(2) { scheduler.post(id, "frame"); scheduler.onServerTick(); awaitSettled(scheduler) }
+
+            val out = task.outputText()
+            val rows = out.split("\n")
+            val header = rows.indexOfFirst { it.contains("hello") }
+            assertTrue(header >= 0, "hello 应仍在屏幕上，实际=\n$out")
+            assertTrue(
+                rows.drop(header + 1).take(2).any { it.contains("abc") },
+                "回车后输入的 abc 应紧跟在下一行附近，实际=\n$out",
+            )
+        }
+    }
 }
