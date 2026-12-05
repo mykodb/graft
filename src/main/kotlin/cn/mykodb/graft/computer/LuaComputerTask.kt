@@ -477,6 +477,18 @@ class LuaComputerTask(
     private var foregroundLimitNanos: Long = Long.MIN_VALUE
 
     /**
+     * 有待补发的 `fg_exit`：宿主直接终止前台程序（`terminateProgram`）时作用域是我们自己弹的，
+     * 弹栈循环不会再触发。若下面还有父作用域（shell），要在工作线程上补一次通知，
+     * 否则 shell 会一直以为自己还在前台程序里，命令执行完不再画提示符。
+     * 不在这里直接派发是因为 `terminateProgram` 也会被服务端线程调用（界面的"终止"按钮）。
+     */
+    @Volatile
+    private var foregroundExitPending = false
+
+    /** 本次唤醒是否已经给交互输入放宽过截止时间。 */
+    private var interactiveFloorUsed = false
+
+    /**
      * 前台程序加载预算：玩家敲命令启动的 `run`/`dofile` 走阻塞式执行（事件回调里没法 yield），
      * 而每 tick 的常规预算只有 cpuBudgetMs（1~4ms）。实测加载 edit.lua 要 5~17ms
      * （编译 348 行 + 主块执行 + 首屏渲染），用常规预算必然 "script exceeded time budget"。
@@ -492,6 +504,19 @@ class LuaComputerTask(
         return activeDeadlineNanos
     }
 
+    /**
+     * 交互预算地板：按键和输入是玩家直接操作，不该因为本次唤醒的预算已被别的工作吃光就报超时
+     * （典型现象：开机后第一次敲键、首次执行某条命令时 JIT 预热变慢）。
+     * 一次唤醒最多放宽一次，真正的失控仍由指令上限（cpuInstructionLimit）兜底。
+     */
+    private fun interactiveDeadline(): Long {
+        if (!interactiveFloorUsed) {
+            interactiveFloorUsed = true
+            activeDeadlineNanos = maxOf(activeDeadlineNanos, System.nanoTime() + INTERACTIVE_FLOOR_NANOS)
+        }
+        return activeDeadlineNanos
+    }
+
     /** shell 的当前工作目录（盘内相对路径，无前导斜杠；"" = 盘根）。 */
     @Volatile
     var cwd: String = ""
@@ -500,6 +525,7 @@ class LuaComputerTask(
         if (abort.get()) return RunOutcome.ABORTED
         activeDeadlineNanos = deadlineNanos
         foregroundLimitNanos = Long.MIN_VALUE
+        interactiveFloorUsed = false
         try {
             return runOnceInner(events, deadlineNanos, abort)
         } finally {
@@ -548,6 +574,11 @@ class LuaComputerTask(
                 releaseProgramScreen()
                 popped = true
             }
+            if (foregroundExitPending) {
+                // terminateProgram 自己弹掉了前台作用域：等价于上面弹掉了一层
+                foregroundExitPending = false
+                popped = true
+            }
             if (popped && box.hasProgramScope() && box.programScopeHandlerCount() > 0) {
                 // 还有父 scope（比如 gsh 根 shell）→ 通知它前台程序已退出
                 box.dispatchProgram(
@@ -568,7 +599,7 @@ class LuaComputerTask(
         interactiveDispatch = true
         while (true) {
             val chunk = inputQueue.poll() ?: break
-            handleChunk(chunk, activeDeadlineNanos, abort)
+            handleChunk(chunk, interactiveDeadline(), abort)
         }
         interactiveDispatch = false
 
@@ -594,10 +625,11 @@ class LuaComputerTask(
             when {
                 editorActive -> applyEditorKey(key)
                 box != null && (box.hasHandler("key") || box.hasProgramHandler("key")) -> {
+                    val keyDeadline = interactiveDeadline()
                     val error = if (box.hasProgramScope() && box.hasProgramHandler("key")) {
-                        box.dispatchProgram("key", keyArgs(key), deadlineNanos = activeDeadlineNanos, abort = abort)
+                        box.dispatchProgram("key", keyArgs(key), deadlineNanos = keyDeadline, abort = abort)
                     } else {
-                        dispatchKey(box, key, activeDeadlineNanos, abort)
+                        dispatchKey(box, key, keyDeadline, abort)
                     }
                     if (error != null) append("[lua] $error")
                 }
@@ -721,6 +753,8 @@ class LuaComputerTask(
 
         box.pushProgramScope()
         box.lastProgramCode = null
+        // 新会话不该继承上一次会话的"前台程序退出"通知
+        foregroundExitPending = false
         // 必须用 startProgram（协程）而不是 run（同步 invoke）：
         // /rom/init.lua 里的 `run("/rom/gsh.lua")` 走 spawner → coroutine.yield("spawn")，
         // 同步 invoke 接不住这个 yield，gsh 主体永远不会执行（屏幕空、标题"运行中"）。
@@ -1078,6 +1112,8 @@ class LuaComputerTask(
             box.clearProgramScope()
             releaseProgramScreen()
             append("")
+            // 留给下一次唤醒补发 fg_exit（此处可能跑在服务端线程上，不能直接碰 Lua）
+            foregroundExitPending = box.hasProgramScope()
             return
         }
     }
@@ -1309,6 +1345,9 @@ class LuaComputerTask(
          * 上限只是兜底，真正的失控由指令上限拦截。
          */
         const val FOREGROUND_BUDGET_NANOS = 250_000_000L
+
+        /** 交互预算地板：按键/输入至少还能用这么久。 */
+        const val INTERACTIVE_FLOOR_NANOS = 2_000_000L
 
         /** 每 tick 最多合成音数量。 */
         const val MAX_TONES_PER_TICK = 8

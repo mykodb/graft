@@ -414,9 +414,17 @@ class LuaComputerTaskTest {
             // 回到 shell 后敲的第一个字符
             task.feedInput("x")
             repeat(3) { scheduler.post(id, "frame"); scheduler.onServerTick(); awaitSettled(scheduler) }
-            task.outputText()
             val out = task.outputText()
             assertFalse(out.contains("time budget"), "退出编辑器后首键不应超预算：$out")
+            assertTrue(out.contains("gsh> x"), "退出编辑器后提示符与回声应恢复：$out")
+
+            // 先把 "x" 提交掉，再跑一条命令：命令结束后提示符必须重新画出来
+            task.feedInput("\r")
+            repeat(3) { scheduler.post(id, "frame"); scheduler.onServerTick(); awaitSettled(scheduler) }
+            task.feedShell("help")
+            repeat(3) { scheduler.post(id, "frame"); scheduler.onServerTick(); awaitSettled(scheduler) }
+            val rows = task.outputText().lines().map { stripStyleTokens(it).trimEnd() }.filter { it.isNotEmpty() }
+            assertTrue(rows.last().endsWith("gsh>"), "命令结束后应重新画出提示符：${rows.takeLast(3)}")
         }
     }
 
