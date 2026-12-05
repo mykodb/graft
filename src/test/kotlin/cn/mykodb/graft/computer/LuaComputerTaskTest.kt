@@ -249,4 +249,42 @@ class LuaComputerTaskTest {
             )
         }
     }
+
+    /**
+     * 光标叠字回归：敲完 sadAb 后光标应停在 b **之后**（第 5 列，0 基），
+     * 而不是叠在 b 上（第 4 列）。根因是 edit.lua 的 col（0 起字节偏移）
+     * 传给 col_of_byte（1 起位置）时少 +1，导致行尾光标定位到最后一个字上。
+     */
+    @Test
+    fun `编辑器行尾光标应落在最后一个字之后`() {
+        LuaScheduler(SchedulerConfig(poolSize = 1, perComputerMs = 2000, globalMsPerTick = 4000)).use { scheduler ->
+            val id = UUID.randomUUID()
+            val task = LuaComputerTask("probe-cursor", FakeSource(mapOf("a.txt" to ""))).apply {
+                capabilities = setOf("terminal", "drive")
+                hasTerminal = true
+                firmware = cn.mykodb.graft.computer.firmware.FirmwareView.default()
+            }
+            scheduler.register(id, task)
+            scheduler.post(id, "boot")
+            scheduler.onServerTick()
+            awaitSettled(scheduler)
+            repeat(3) { scheduler.post(id, "frame"); scheduler.onServerTick(); awaitSettled(scheduler) }
+
+            task.feedShell("edit a.txt")
+            repeat(3) { scheduler.post(id, "frame"); scheduler.onServerTick(); awaitSettled(scheduler) }
+
+            // 逐键慢喂 + flush，确保每键都派发并渲染
+            for (ch in "sadAb") {
+                task.feedInput(ch.toString())
+                repeat(3) { scheduler.post(id, "frame"); scheduler.onServerTick(); awaitSettled(scheduler) }
+                task.outputText()
+            }
+            val v = task.terminalView(-1)
+            // sadAb 占 5 列（0..4），光标应在第 5 列（b 之后），不是第 4 列（b 上）
+            org.junit.jupiter.api.Assertions.assertEquals(
+                5, v.cursorCol,
+                "敲完 sadAb 光标应落在 b 之后（col=5），实际=${v.cursorCol}，row=${v.cursorRow}",
+            )
+        }
+    }
 }

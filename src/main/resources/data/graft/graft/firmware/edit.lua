@@ -194,7 +194,9 @@ local function render()
     local cur = col
     if cur < 0 then cur = 0 end
     if cur > #cur_line() then cur = #cur_line() end
-    local vcol = col_of_byte(cur_line(), cur) + 1
+    -- col 是 0 起字节偏移，col_of_byte 收 1 起位置（数它之前的列），故传 cur+1。
+    -- 少这个 +1 会把光标定位到最后一个字上而不是它之后（"光标叠字"）。
+    local vcol = col_of_byte(cur_line(), cur + 1) + 1
     if vcol > cols then vcol = cols end
     if vcol < 1 then vcol = 1 end
     term.setCursor(vcol, row - top + 1)
@@ -311,16 +313,17 @@ local function on_key(ev)
         end
     elseif key == K.up then
         if row > 1 then
-            -- 保持显示列不变（宽字符行短了就贴到行尾）
-            local want = col_of_byte(cur_line(), col)
+            -- 保持显示列不变（宽字符行短了就贴到行尾）。
+            -- col 0 起、col_of_byte/byte_of_col 1 起，换算时 +1/-1 对齐。
+            local want = col_of_byte(cur_line(), col + 1)
             row = row - 1
-            col = byte_of_col(cur_line(), want)
+            col = byte_of_col(cur_line(), want) - 1
         end
     elseif key == K.down then
         if row < #lines then
-            local want = col_of_byte(cur_line(), col)
+            local want = col_of_byte(cur_line(), col + 1)
             row = row + 1
-            col = byte_of_col(cur_line(), want)
+            col = byte_of_col(cur_line(), want) - 1
         end
     elseif key == K.home then
         col = 0
