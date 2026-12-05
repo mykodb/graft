@@ -473,6 +473,18 @@ class LuaComputerTask(
     @Volatile
     private var activeDeadlineNanos: Long = Long.MAX_VALUE
 
+    /**
+     * 前台程序加载预算：玩家敲命令启动的 `run`/`dofile` 走阻塞式执行（事件回调里没法 yield），
+     * 而每 tick 的常规预算只有 cpuBudgetMs（1~4ms）。实测加载 edit.lua 要 5~17ms
+     * （编译 348 行 + 主块执行 + 首屏渲染），用常规预算必然 "script exceeded time budget"。
+     * 这里把本次唤醒的截止时间一次性放宽；真正的失控仍由指令上限（cpuInstructionLimit）兜底。
+     */
+    private fun foregroundDeadline(): Long {
+        val extended = maxOf(activeDeadlineNanos, System.nanoTime() + FOREGROUND_BUDGET_NANOS)
+        activeDeadlineNanos = extended
+        return extended
+    }
+
     /** shell 的当前工作目录（盘内相对路径，无前导斜杠；"" = 盘根）。 */
     @Volatile
     var cwd: String = ""
@@ -532,7 +544,7 @@ class LuaComputerTask(
                 // 还有父 scope（比如 gsh 根 shell）→ 通知它前台程序已退出
                 box.dispatchProgram(
                     "fg_exit", LuaValue.NONE,
-                    deadlineNanos = deadlineNanos, abort = abort,
+                    deadlineNanos = activeDeadlineNanos, abort = abort,
                 )
             } else if (box.hasProgramScope() && box.programScopeHandlerCount() == 0) {
                 // 只剩根程序且它也没 handler：彻底没人了
@@ -548,7 +560,7 @@ class LuaComputerTask(
         interactiveDispatch = true
         while (true) {
             val chunk = inputQueue.poll() ?: break
-            handleChunk(chunk, deadlineNanos, abort)
+            handleChunk(chunk, activeDeadlineNanos, abort)
         }
         interactiveDispatch = false
 
@@ -575,9 +587,9 @@ class LuaComputerTask(
                 editorActive -> applyEditorKey(key)
                 box != null && (box.hasHandler("key") || box.hasProgramHandler("key")) -> {
                     val error = if (box.hasProgramScope() && box.hasProgramHandler("key")) {
-                        box.dispatchProgram("key", keyArgs(key), deadlineNanos = deadlineNanos, abort = abort)
+                        box.dispatchProgram("key", keyArgs(key), deadlineNanos = activeDeadlineNanos, abort = abort)
                     } else {
-                        dispatchKey(box, key, deadlineNanos, abort)
+                        dispatchKey(box, key, activeDeadlineNanos, abort)
                     }
                     if (error != null) append("[lua] $error")
                 }
@@ -606,7 +618,7 @@ class LuaComputerTask(
             val error = box.dispatch(
                 "click",
                 LuaValue.varargsOf(arrayOf<LuaValue>(table)),
-                deadlineNanos = deadlineNanos,
+                deadlineNanos = activeDeadlineNanos,
                 abort = abort,
             )
             if (error != null) append("[lua] $error")
@@ -629,11 +641,11 @@ class LuaComputerTask(
                     } else {
                         LuaValue.NONE
                     },
-                    deadlineNanos = deadlineNanos,
+                    deadlineNanos = activeDeadlineNanos,
                     abort = abort,
                 )
                 if (type == "frame" && box.programAlive()) {
-                    val programError = box.resumeProgram(frame, deadlineNanos = deadlineNanos, abort = abort)
+                    val programError = box.resumeProgram(frame, deadlineNanos = activeDeadlineNanos, abort = abort)
                     if (programError != null) append("[lua] $programError")
                     if (!box.programAlive() && box.programScopeHandlerCount() == 0) {
                         val code = box.lastProgramCode
@@ -941,7 +953,8 @@ class LuaComputerTask(
                     box.pushProgramScope()
                     if (argValue != null) box.injectArg(argValue)
                     box.lastProgramCode = null
-                    val error = box.run(text, cpuInstructionLimit, activeDeadlineNanos)
+                    // 可能是事件回调（gsh 的 tick 队列）里启动的前台程序：用前台预算
+                    val error = box.run(text, cpuInstructionLimit, foregroundDeadline())
                     if (error != null) {
                         box.clearProgramScope()
                         releaseProgramScreen()
@@ -962,7 +975,7 @@ class LuaComputerTask(
                     null to "unknown api: ${LuaApiManifest.firstProblem(text)} ($path)"
                 } else {
                     // 原生 dofile：并进当前作用域（不 push 新作用域），定义的变量/handler 归调用者
-                    box.eval(text, cpuInstructionLimit, activeDeadlineNanos)
+                    box.eval(text, cpuInstructionLimit, foregroundDeadline())
                 }
             },
             writeFile = { path, content ->
@@ -1276,6 +1289,13 @@ class LuaComputerTask(
 
         /** 开机（固件加载）的独立预算：固件是一次性有界加载，不受每 tick 的 2ms 限制。 */
         const val BOOT_BUDGET_NANOS = 500_000_000L
+
+        /**
+         * 前台程序（gsh 里 `edit`/`run` 启动的程序）的加载预算。
+         * 它们从事件回调里同步执行，拿不到每 tick 的常规预算；实测 edit.lua 启动 5~17ms。
+         * 上限只是兜底，真正的失控由指令上限拦截。
+         */
+        const val FOREGROUND_BUDGET_NANOS = 250_000_000L
 
         /** 每 tick 最多合成音数量。 */
         const val MAX_TONES_PER_TICK = 8

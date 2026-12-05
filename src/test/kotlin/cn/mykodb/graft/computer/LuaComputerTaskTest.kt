@@ -178,6 +178,34 @@ class LuaComputerTaskTest {
     }
 
     @Test
+    fun `真机固件在最低预算下 edit 也不应报 time budget`() {
+        // cpu_u1 只有 1ms/50k 指令，而加载 edit.lua 要 5~17ms：
+        // 命令是在 gsh 的 tick 回调里同步跑的，必须走前台预算，否则必然超时。
+        LuaScheduler(SchedulerConfig(poolSize = 1, perComputerMs = 1, globalMsPerTick = 4)).use { scheduler ->
+            val id = UUID.randomUUID()
+            val task = LuaComputerTask("budget-edit", FakeSource(emptyMap())).apply {
+                capabilities = setOf("terminal", "drive")
+                hasTerminal = true
+                cpuBudgetMs = 1
+                cpuInstructionLimit = 100_000
+                firmware = cn.mykodb.graft.computer.firmware.FirmwareView.default()
+            }
+            scheduler.register(id, task)
+            scheduler.post(id, "boot")
+            scheduler.onServerTick()
+            awaitSettled(scheduler)
+            repeat(4) { scheduler.post(id, "frame"); scheduler.onServerTick(); awaitSettled(scheduler) }
+
+            task.feedShell("edit a.txt")
+            repeat(6) { scheduler.post(id, "frame"); scheduler.onServerTick(); awaitSettled(scheduler) }
+
+            val out = task.outputText()
+            assertFalse(out.contains("time budget"), "1ms 预算下 edit 也不该超时，实际输出=\n$out")
+            assertTrue(out.contains("Ctrl+S"), "编辑器应当已经打开并画出状态栏，实际输出=\n$out")
+        }
+    }
+
+    @Test
     fun `编辑中文不应报 bad argument`() {
         LuaScheduler(SchedulerConfig(poolSize = 1, perComputerMs = 2000, globalMsPerTick = 4000)).use { scheduler ->
             val id = UUID.randomUUID()
