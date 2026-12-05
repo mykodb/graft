@@ -5,6 +5,7 @@ import cn.mykodb.graft.computer.scheduler.LuaScheduler
 import cn.mykodb.graft.computer.scheduler.SchedulerConfig
 import cn.mykodb.graft.computer.scheduler.SlotState
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Assertions.fail
 import org.junit.jupiter.api.Test
@@ -314,5 +315,72 @@ class LuaComputerTaskTest {
                 "敲完 sadAb 光标应落在 b 之后（col=5），实际=${v.cursorCol}，row=${v.cursorRow}",
             )
         }
+    }
+
+    /**
+     * 退格回归：col 是 0 起字节偏移，光标前那个字符的末字节在 1 起下标 col 处。
+     * 曾经写成 `local from = col - 1`，只剩一个字符时 from 变成 0 →
+     * `line:sub(1, -1)` 返回整行，看着就是「最后一个字符删不掉」；
+     * 多字符时又会一次删掉两个字符。
+     */
+    @Test
+    fun `编辑器退格一次应只删一个字符`() {
+        LuaScheduler(SchedulerConfig(poolSize = 1, perComputerMs = 2000, globalMsPerTick = 4000)).use { scheduler ->
+            val id = UUID.randomUUID()
+            val task = LuaComputerTask("probe-backspace", FakeSource(mapOf("a.txt" to "ab"))).apply {
+                capabilities = setOf("terminal", "drive")
+                hasTerminal = true
+                firmware = cn.mykodb.graft.computer.firmware.FirmwareView.default()
+            }
+            scheduler.register(id, task)
+            scheduler.post(id, "boot")
+            scheduler.onServerTick()
+            awaitSettled(scheduler)
+            repeat(3) { scheduler.post(id, "frame"); scheduler.onServerTick(); awaitSettled(scheduler) }
+
+            task.feedShell("edit a.txt")
+            repeat(3) { scheduler.post(id, "frame"); scheduler.onServerTick(); awaitSettled(scheduler) }
+
+            // End：光标到行尾（col=2）
+            task.feedInput("\u001b[F")
+            repeat(2) { scheduler.post(id, "frame"); scheduler.onServerTick(); awaitSettled(scheduler) }
+
+            // 退格一次，应只删掉末尾的 b
+            task.feedInput("\u007f")
+            repeat(3) { scheduler.post(id, "frame"); scheduler.onServerTick(); awaitSettled(scheduler) }
+            task.outputText() // 等终端写入线程把这帧刷进网格，避免读到上一帧
+            assertEquals("a", bodyFirstRow(task), "退格一次应只删掉 b，实际首行不是 a")
+
+            // 再退格一次，最后一个字符必须能删掉（回归点）
+            task.feedInput("\u007f")
+            repeat(3) { scheduler.post(id, "frame"); scheduler.onServerTick(); awaitSettled(scheduler) }
+            task.outputText()
+            assertEquals("", bodyFirstRow(task), "只剩一个字符时退格应能删掉它，实际首行仍非空")
+        }
+    }
+
+    /** 取正文第一行的可见文本（去掉 § 样式令牌）。 */
+    private fun bodyFirstRow(task: LuaComputerTask): String =
+        task.terminalView(-1).output.lines().firstOrNull().orEmpty()
+            .let { stripStyleTokens(it) }
+            .trimEnd()
+
+    /** §7 这类颜色、§!- 背景、§r 复位都是 2~3 字符令牌，逐个跳过。 */
+    private fun stripStyleTokens(s: String): String {
+        val sb = StringBuilder()
+        var i = 0
+        while (i < s.length) {
+            if (s[i] == '\u00a7' && i + 1 < s.length) {
+                i += when {
+                    s[i + 1] == '!' -> 3
+                    s[i + 1] == '#' -> 8
+                    else -> 2
+                }
+            } else {
+                sb.append(s[i])
+                i++
+            }
+        }
+        return sb.toString()
     }
 }

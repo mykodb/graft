@@ -272,7 +272,8 @@ local function on_key(ev)
     elseif key == K.backspace then
         if col > 0 then
             -- 退格删的是**一个字符**，不是一字节（否则中文会被削成半个）
-            local from = col - 1
+            -- col 是 0 起的字节偏移，光标前那个字符的末字节在 1 起下标 col 处
+            local from = col
             while from > 1 and line:byte(from) and line:byte(from) >= 0x80 and line:byte(from) < 0xC0 do
                 from = from - 1
             end
