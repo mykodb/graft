@@ -340,7 +340,10 @@ class AnsiTerminal(cols: Int = 80, rows: Int = 24) {
                     cursorRow++
                     if (cursorRow > scrollBottom) scrollUp()
                     pendingWrap = false
-                    // LF 只下移，不动列（列复位是 CR 的事）；raw 模式的程序常常只发 \n
+                    // LF 往前走一格但没到行首 = 程序想"续行"，此时必须顺手回到行首：
+                    // 像 gsh 这种用 \n 换行的脚本，一行刚好折到边后列不复位，
+                    // 下一段就会从第 N 列开始，错位一路累积下去（提示符越来越靠右）。
+                    if (cursorCol != 0) cursorCol = 0
                 }
                 '\r' -> {
                     cursorCol = 0

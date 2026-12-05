@@ -211,6 +211,54 @@ command["lua"] = function()
     term.write("lua> ")
 end
 
+-- ---------- 待执行队列 ----------
+--
+-- 命令不在按键回调里同步跑完：键盘事件那次唤醒只有 CPU 档位那几毫秒预算，
+-- `ls`/`cat`/`edit`/`run` 这种要读写盘、起子程序的操作会直接超时。
+-- 这里只入队，真正的执行放到每 tick 的 tick 回调里（那档预算够用），
+-- 键盘回调只负责攒行、入队、画提示符。
+
+local pending = {}    -- 待执行的已提交命令
+
+-- 注意：exec_one 里引用的 prompt_str 在下面才定义，但 exec_one 只在运行时
+-- （用户回车后、tick 回调里）调用，那时 prompt_str 早已就位，所以无需前置声明。
+
+local function exec_one(item)
+    if item.repl then
+        local raw = item.raw
+        local src = repl_cont and (repl_buf .. "\n" .. raw) or raw
+        local st = repl_eval(src)
+        if st == "incomplete" then
+            repl_buf = src
+            repl_cont = true
+        else
+            repl_buf = ""
+            repl_cont = false
+        end
+        if not foreground then term.write(prompt_str()) end
+        return
+    end
+    local parts = split_args(item.raw)
+    if #parts > 0 then
+        local fn = command[parts[1]]
+        if fn == nil then
+            term.write("gsh: unknown command: " .. parts[1] .. "\n")
+        else
+            local argv = {}
+            for i = 2, #parts do argv[#argv + 1] = parts[i] end
+            local okc, err = pcall(fn, argv)
+            if not okc then term.write("gsh: " .. tostring(err) .. "\n") end
+        end
+    end
+    if not foreground then term.write(prompt_str()) end
+end
+
+local function run_pending()
+    while #pending > 0 do
+        exec_one(table.remove(pending, 1))
+    end
+end
+
 -- ---------- shell 状态 ----------
 
 local line = ""        -- 当前正在编辑的行
@@ -243,21 +291,6 @@ local function submit(raw)
     history_idx = #history + 1
 end
 
-local function dispatch(raw)
-    local parts = split_args(raw)
-    if #parts == 0 then return end
-    local fn = command[parts[1]]
-    if fn == nil then
-        term.write("gsh: unknown command: " .. parts[1] .. "\n")
-        return
-    end
-    -- 命令函数只收参数（去掉命令名本身）
-    local argv = {}
-    for i = 2, #parts do argv[#argv + 1] = parts[i] end
-    local okc, err = pcall(fn, argv)
-    if not okc then term.write("gsh: " .. tostring(err) .. "\n") end
-end
-
 -- 回车 / 退格 / 方向键 / 字符都在这里累积
 local function on_key(ev)
     local name = ev.name
@@ -268,27 +301,18 @@ local function on_key(ev)
         curs = 0
         submit(raw)
         if repl then
-            -- 交互式 Lua：exit() 退出；否则把行喂给求值器（未完成则续行）
+            -- 交互式 Lua：exit() 退出；否则等 tick 回调里求值（同样不能占按键预算）
             if raw:match("^%s*exit%s*%(") then
                 repl = false
                 repl_buf = ""
                 repl_cont = false
+                if not foreground then term.write(prompt_str()) end
             else
-                local src = repl_cont and (repl_buf .. "\n" .. raw) or raw
-                local st = repl_eval(src)
-                if st == "incomplete" then
-                    repl_buf = src
-                    repl_cont = true
-                else
-                    repl_buf = ""
-                    repl_cont = false
-                end
+                pending[#pending + 1] = { repl = true, raw = raw }
             end
-            if not foreground then term.write(prompt_str()) end
         else
-            dispatch(raw)
-            -- 有前台程序接管屏幕就别画提示符（否则会漏进它的画面）
-            if not foreground then term.write(prompt_str()) end
+            -- 不在这里同步执行（预算只有几毫秒），排进队列由 tick 回调消费
+            pending[#pending + 1] = { repl = false, raw = raw }
         end
     elseif name == "backspace" then
         if curs > 0 then
@@ -350,6 +374,12 @@ event.on("fg_exit", function()
 end)
 
 event.on("key", on_key)
+
+-- 每 tick 检查一次待执行队列：命令在这里跑，而不是在按键回调里
+event.on("tick", function()
+    if #pending > 0 then run_pending() end
+end)
+
 term.clear()
 term.write("gsh — graft shell\n")
 term.write("gsh> ")

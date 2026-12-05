@@ -61,13 +61,31 @@ class GshEditIntegrationTest {
             return t
         }
 
+        /** 服务器 tick 计数：gsh 的待执行队列靠 tick 回调消费。 */
+        var frame = 0L
+
+        /** 投一帧（等价于 LuaComputerTask 每 tick 派发的 "frame" 事件）。 */
+        fun tick(box: LuaSandbox) {
+            frame++
+            val ev = LuaValue.tableOf()
+            ev.set("tick", LuaValue.valueOf(frame.toDouble()))
+            box.dispatch("frame", LuaValue.varargsOf(arrayOf<LuaValue>(ev)), deadlineNanos = Long.MAX_VALUE)
+            if (box.programAlive()) box.resumeProgram(frame, deadlineNanos = Long.MAX_VALUE)
+        }
+
+        /** 回车并让命令真正跑起来（命令是排进 tick 队列执行的）。 */
+        fun enter(box: LuaSandbox) {
+            box.dispatch("key", key(257), deadlineNanos = Long.MAX_VALUE)
+            tick(box)
+        }
+
         // 逐字敲一行（字母走 codepoint）+ 回车
         fun type(box: LuaSandbox, text: String) {
             for (ch in text) {
                 if (ch == ' ') box.dispatch("key", key(32, 32), deadlineNanos = Long.MAX_VALUE)
                 else box.dispatch("key", key(0, ch.code), deadlineNanos = Long.MAX_VALUE)
             }
-            box.dispatch("key", key(257), deadlineNanos = Long.MAX_VALUE)
+            enter(box)
         }
 
         fun runFile(path: String, argValue: LuaValue?): Pair<Int?, String?> {
@@ -141,7 +159,7 @@ class GshEditIntegrationTest {
 
         // edit.lua 接管；敲两行内容
         host.typePure(box, "hello world")
-        box.dispatch("key", host.key(257), deadlineNanos = Long.MAX_VALUE)   // 回车换行
+        host.enter(box)   // 回车换行
         host.typePure(box, "second")
 
         // Ctrl+S 保存

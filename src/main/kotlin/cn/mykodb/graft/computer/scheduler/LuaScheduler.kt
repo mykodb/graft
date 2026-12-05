@@ -220,10 +220,13 @@ class LuaScheduler(private val config: SchedulerConfig = SchedulerConfig()) : Au
             slot.abort.set(false)
             slot.runningSince = System.nanoTime()
             active.incrementAndGet()
-            usedMs += budget
+            // 本轮最多能借到的全局额度：会计总额度可能小于单机预算（台数一多就会被摊薄），
+            // 不能让单台机器因为并列的邻居把墙钟预算砍到 1~2ms——那样任何脚本都跑不完。
+            val capMs = (config.globalMsPerTick - usedMs).coerceAtLeast(budget)
+            usedMs += capMs
 
             val batch = drainInbox(slot)
-            executor.execute { runSlot(slot, batch, budget) }
+            executor.execute { runSlot(slot, batch, budget, capMs) }
         }
     }
 
@@ -238,9 +241,9 @@ class LuaScheduler(private val config: SchedulerConfig = SchedulerConfig()) : Au
         return batch
     }
 
-    private fun runSlot(slot: Slot, events: List<Any>, budgetMs: Int) {
+    private fun runSlot(slot: Slot, events: List<Any>, budgetMs: Int, capMs: Int) {
         val startedAt = System.nanoTime()
-        val deadline = startedAt + TimeUnit.MILLISECONDS.toNanos(budgetMs.toLong())
+        val deadline = startedAt + TimeUnit.MILLISECONDS.toNanos(capMs.toLong())
 
         val outcome = try {
             slot.task.runOnce(events, deadline, slot.abort)
