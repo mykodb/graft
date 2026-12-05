@@ -473,6 +473,9 @@ class LuaComputerTask(
     @Volatile
     private var activeDeadlineNanos: Long = Long.MAX_VALUE
 
+    /** 本次唤醒为前台程序放宽到的截止时间；MIN_VALUE = 还没放宽过。 */
+    private var foregroundLimitNanos: Long = Long.MIN_VALUE
+
     /**
      * 前台程序加载预算：玩家敲命令启动的 `run`/`dofile` 走阻塞式执行（事件回调里没法 yield），
      * 而每 tick 的常规预算只有 cpuBudgetMs（1~4ms）。实测加载 edit.lua 要 5~17ms
@@ -480,9 +483,13 @@ class LuaComputerTask(
      * 这里把本次唤醒的截止时间一次性放宽；真正的失控仍由指令上限（cpuInstructionLimit）兜底。
      */
     private fun foregroundDeadline(): Long {
-        val extended = maxOf(activeDeadlineNanos, System.nanoTime() + FOREGROUND_BUDGET_NANOS)
-        activeDeadlineNanos = extended
-        return extended
+        if (foregroundLimitNanos == Long.MIN_VALUE) {
+            // 同一次唤醒里嵌套的 run/dofile 共用这一个上限：否则 `while true do run(...) end`
+            // 每转一圈都把截止时间往后推一次，等于给死循环续命（只剩硬超时能拦）。
+            foregroundLimitNanos = System.nanoTime() + FOREGROUND_BUDGET_NANOS
+        }
+        activeDeadlineNanos = maxOf(activeDeadlineNanos, foregroundLimitNanos)
+        return activeDeadlineNanos
     }
 
     /** shell 的当前工作目录（盘内相对路径，无前导斜杠；"" = 盘根）。 */
@@ -492,6 +499,7 @@ class LuaComputerTask(
     override fun runOnce(events: List<Any>, deadlineNanos: Long, abort: AtomicBoolean): RunOutcome {
         if (abort.get()) return RunOutcome.ABORTED
         activeDeadlineNanos = deadlineNanos
+        foregroundLimitNanos = Long.MIN_VALUE
         try {
             return runOnceInner(events, deadlineNanos, abort)
         } finally {
@@ -727,7 +735,8 @@ class LuaComputerTask(
         val error = try {
             box.startProgram(romBoot, frameCount, deadlineNanos = bootDeadline, abort = abort)
         } finally {
-            activeDeadlineNanos = savedDeadline
+            // 前台已放宽过就保留（开机期间的 dofile 也算前台），否则回到本次唤醒的原始截止
+            activeDeadlineNanos = maxOf(savedDeadline, foregroundLimitNanos)
         }
         if (error != null) {
             // 固件自身坏了：没有急救 shell，停下来等人处理
