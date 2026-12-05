@@ -46,6 +46,95 @@ local function cur_line()
     return lines[row] or ""
 end
 
+-- ---------- 列宽 ----------
+--
+-- 文本按 UTF-8 存：中文 3 字节占 2 列、ASCII 1 字节占 1 列。
+-- 光标 col 一律存**字节下标**（便于 line:sub 切分），显示/定位时换算成列。
+-- 终端那边（AnsiTerminal / TerminalText）也是按宽字符 2 列算，两边才对得上。
+
+local function utf8_seqlen(b)
+    if b < 0x80 then return 1
+    elseif b < 0xE0 then return 2
+    elseif b < 0xF0 then return 3
+    else return 4
+    end
+end
+
+-- 一个 UTF-8 字符是 1 列还是 2 列（CJK/全角 2 列，与 TerminalText.isWide 同口径）
+local function cp_wide(cp)
+    return (cp >= 0x1100 and cp <= 0x115F) or
+        (cp >= 0x2E80 and cp <= 0xA4CF) or
+        (cp >= 0xAC00 and cp <= 0xD7A3) or
+        (cp >= 0xF900 and cp <= 0xFAFF) or
+        (cp >= 0xFE30 and cp <= 0xFE4F) or
+        (cp >= 0xFF00 and cp <= 0xFF60) or
+        (cp >= 0xFFE0 and cp <= 0xFFE6) or
+        (cp >= 0x1F300 and cp <= 0x1FAFF)   -- emoji
+end
+
+-- 解出 s 里第 i 字节开始的码点，返回 (码点, 字节长度)
+local function decode_at(s, i)
+    local b = s:byte(i)
+    if not b then return 0, 1 end
+    local n = utf8_seqlen(b)
+    if n == 1 or i + n - 1 > #s then return b, 1 end
+    local cp, ok = b, true
+    if n == 2 then
+        cp = b - 0xC0
+    elseif n == 3 then
+        cp = b - 0xE0
+    else
+        cp = b - 0xF0
+    end
+    for k = 1, n - 1 do
+        local c = s:byte(i + k)
+        if not c or c < 0x80 or c > 0xBF then ok = false break end
+        cp = cp * 64 + (c - 0x80)
+    end
+    if not ok then return b, 1 end
+    return cp, n
+end
+
+-- 字节下标 -> 显示列（从行首数到下标 i 之前）
+local function col_of_byte(s, i)
+    local col, pos = 0, 1
+    while pos < i do
+        local cp, n = decode_at(s, pos)
+        if pos + n > i then break end
+        col = col + (cp_wide(cp) and 2 or 1)
+        pos = pos + n
+    end
+    return col
+end
+
+-- 显示列 -> 字节下标（落在宽字符中间就取该字符起点）
+local function byte_of_col(s, want)
+    local col, pos = 0, 1
+    while pos <= #s do
+        local cp, n = decode_at(s, pos)
+        local w = cp_wide(cp) and 2 or 1
+        if col + w > want then return pos end
+        col = col + w
+        pos = pos + n
+    end
+    return #s + 1
+end
+
+-- 按显示列截断（最多 maxCol 列，宽字符跨列就整字不显示）
+local function take_cols(s, maxCol)
+    if maxCol <= 0 then return "" end
+    local out, col, pos = {}, 0, 1
+    while pos <= #s do
+        local cp, n = decode_at(s, pos)
+        local w = cp_wide(cp) and 2 or 1
+        if col + w > maxCol then break end
+        out[#out + 1] = s:sub(pos, pos + n - 1)
+        col = col + w
+        pos = pos + n
+    end
+    return table.concat(out)
+end
+
 local function clamp_view()
     local size = term.size()
     local rows = size.height or 20
@@ -67,8 +156,8 @@ local function render()
     local vrow = 1
     for i = top, math.min(top + content - 1, #lines) do
         local raw = lines[i] or ""
-        -- 计算这行里该从哪开始显示（视口左移，简单实现：不换行，超宽截断）
-        local visible = raw:sub(1, cols - 1)
+        -- 不换行，超宽按**显示列**截断（宽字符跨列就整字不显示）
+        local visible = take_cols(raw, cols - 1)
         if i == row then
             local cur = col
             if cur < 0 then cur = 0 end
@@ -90,11 +179,11 @@ local function render()
     term.write("\r\n\x1b[90m " .. path)
     term.write("   Ctrl+S 保存" .. (dirty and " *" or "") .. "   Ctrl+D 退出\x1b[0m")
 
-    -- 光标定位到当前行/列（setCursor(col, row) 1 起）
+    -- 光标定位到当前行/列（setCursor 是 1 起的**显示列**，要把字节下标换算过去）
     local cur = col
     if cur < 0 then cur = 0 end
     if cur > #cur_line() then cur = #cur_line() end
-    term.setCursor(cur + 1, row - top + 1)
+    term.setCursor(col_of_byte(cur_line(), cur) + 1, row - top + 1)
 end
 
 local function save()
@@ -166,8 +255,13 @@ local function on_key(ev)
         dirty = true
     elseif key == K.backspace then
         if col > 0 then
-            lines[row] = line:sub(1, col - 1) .. line:sub(col + 1)
-            col = col - 1
+            -- 退格删的是**一个字符**，不是一字节（否则中文会被削成半个）
+            local from = col - 1
+            while from > 1 and line:byte(from) and line:byte(from) >= 0x80 and line:byte(from) < 0xC0 do
+                from = from - 1
+            end
+            lines[row] = line:sub(1, from - 1) .. line:sub(col + 1)
+            col = from - 1
             dirty = true
         elseif row > 1 then
             local prev = lines[row - 1]
@@ -179,7 +273,8 @@ local function on_key(ev)
         end
     elseif key == K.delete then
         if col < #line then
-            lines[row] = line:sub(1, col) .. line:sub(col + 2)
+            local _, n = decode_at(line, col + 1)
+            lines[row] = line:sub(1, col) .. line:sub(col + 1 + n)
             dirty = true
         elseif row < #lines then
             lines[row] = line .. (lines[row + 1] or "")
@@ -187,20 +282,31 @@ local function on_key(ev)
             dirty = true
         end
     elseif key == K.left then
-        if col > 0 then col = col - 1 end
+        -- 按 UTF-8 字符边界左移一个字符（不是一字节）
+        if col > 0 then
+            local i = col - 1
+            while i > 1 and line:byte(i) and line:byte(i) >= 0x80 and line:byte(i) < 0xC0 do
+                i = i - 1
+            end
+            col = i
+        end
     elseif key == K.right then
-        if col < #line then col = col + 1 end
+        if col < #line then
+            local _, n = decode_at(line, col + 1)
+            col = col + n
+        end
     elseif key == K.up then
         if row > 1 then
+            -- 保持显示列不变（宽字符行短了就贴到行尾）
+            local want = col_of_byte(cur_line(), col)
             row = row - 1
-            local l = cur_line()
-            if col > #l then col = #l end
+            col = byte_of_col(cur_line(), want)
         end
     elseif key == K.down then
         if row < #lines then
+            local want = col_of_byte(cur_line(), col)
             row = row + 1
-            local l = cur_line()
-            if col > #l then col = #l end
+            col = byte_of_col(cur_line(), want)
         end
     elseif key == K.home then
         col = 0

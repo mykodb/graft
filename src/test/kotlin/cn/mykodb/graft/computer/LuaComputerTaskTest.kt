@@ -207,6 +207,8 @@ class LuaComputerTaskTest {
 
             val out = task.outputText()
             assertFalse(out.contains("bad argument"), "编辑中文不该报 bad argument，实际=\n$out")
+            // 中文按 UTF-8 写进去了（终端渲染会带样式令牌，这里只看原始码点）
+            assertTrue(out.contains("\u4e2d"), "中文应当出现在编辑器里，实际=\n$out")
         }
     }
 }
