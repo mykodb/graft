@@ -151,8 +151,6 @@ class LuaComputerTask(
     fun isRunning(): Boolean = booted && !halted
 
     /** 当前是否有真实的脚本来源（空来源 = 没有存储）。 */
-    fun hasSource(): Boolean = source !is cn.mykodb.graft.computer.drive.EmptyScriptSource
-
     fun setSource(newSource: ScriptSource) {
         source = newSource
         booted = false

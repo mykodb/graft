@@ -5,7 +5,6 @@ import cn.mykodb.graft.computer.device.DeviceSnapshot
 import cn.mykodb.graft.computer.terminal.TerminalSize
 import cn.mykodb.graft.computer.drive.DriveItem
 import cn.mykodb.graft.computer.drive.DriveRepository
-import cn.mykodb.graft.computer.drive.DriveScriptSource
 import cn.mykodb.graft.computer.drive.DriveTier
 import cn.mykodb.graft.computer.drive.EmptyScriptSource
 import cn.mykodb.graft.registry.ModBlockEntities
@@ -233,7 +232,6 @@ class ComputerBlockEntity(pos: BlockPos, state: BlockState) :
     }
 
     private var powerDebt = 0.0
-    private var lastActiveDrive: String? = null
 
     /** 上次注入给脚本宿主的固件内容（变了才换 ROM）。 */
     private var lastFirmwareKey: String = ""
@@ -291,6 +289,20 @@ class ComputerBlockEntity(pos: BlockPos, state: BlockState) :
 
     /** 当前挂载表：本地盘（已格式化）+ 脚本挂载的网络盘。 */
     fun mounts(): List<cn.mykodb.graft.computer.drive.Mount> = localMounts() + scriptMounts
+
+    /** 已经交给脚本宿主的挂载来源；挂载表变化时原地更新，不重启程序。 */
+    private var mountSource: cn.mykodb.graft.computer.drive.MountedSource? = null
+
+    private fun syncMountSource(mounted: List<cn.mykodb.graft.computer.drive.Mount>) {
+        val source = mountSource
+        if (source != null) {
+            source.update(mounted)
+        } else {
+            val fresh = cn.mykodb.graft.computer.drive.MountedSource(mounted)
+            mountSource = fresh
+            task.setSource(fresh)
+        }
+    }
 
     private fun localMounts(): List<cn.mykodb.graft.computer.drive.Mount> = listOf(DRIVE_SLOT).mapNotNull { slot ->
         val stack = driveStackAt(slot)
@@ -697,19 +709,11 @@ class ComputerBlockEntity(pos: BlockPos, state: BlockState) :
         task.storageAvailable = anyDrive
         task.driveUnformatted = anyDrive && mounted.isEmpty()
 
-        // 挂载表变化：换脚本来源（多盘挂载成统一的路径树）
-        val mountKey = mounted.joinToString("|") { it.path }
-        if (mounted.isEmpty()) {
-            if (mountKey != lastActiveDrive || task.hasSource()) {
-                task.setSource(EmptyScriptSource)
-                lastActiveDrive = mountKey
-            }
-        } else if (mountKey != lastActiveDrive) {
-            task.setSource(
-                cn.mykodb.graft.computer.drive.MountedSource(mounted),
-            )
-            lastActiveDrive = mountKey
-        }
+        // 挂载表变化：原地换表，不重启正在运行的程序。
+        // 盘第一次写入才格式化，格式化完挂载表立刻多出 "/"；以前这里换的是整个脚本来源，
+        // setSource 会把 booted 置 false —— 表现就是"初始化硬盘后设备自己重启了"。
+        // 网络盘挂载/卸载同理。真正的重启只有 reloadProgram() 和玩家手动重启。
+        syncMountSource(mounted)
 
         // 耗电 = 基础 + 硬盘空闲功耗
         // 耗电完全由配件叠加：空壳 0，模块各自带 FE/t，硬盘按档位空闲耗电
@@ -828,16 +832,16 @@ class ComputerBlockEntity(pos: BlockPos, state: BlockState) :
         if (stack.isEmpty) return
         modules.setItem(DRIVE_SLOT, ItemStack.EMPTY)
         initialized = false
-        lastActiveDrive = null
         setChanged()
         player?.inventory?.placeItemBackInInventory(stack)
     }
 
-    /** 盘内容被外部改动（命令/编辑器）后调用：下一批事件重新 boot。 */
+    /** 盘内容被外部改动（命令/编辑器）后调用：下一批事件从当前挂载表重新 boot。 */
     fun reloadProgram() {
-        val drive = activeDrive() ?: return
-        task.setSource(DriveScriptSource(drive, activeTier()))
-        lastActiveDrive = drive.toString()
+        if (activeDrive() == null) return
+        val fresh = cn.mykodb.graft.computer.drive.MountedSource(mounts())
+        mountSource = fresh
+        task.setSource(fresh)
         status = "reload"
         setChanged()
     }
@@ -930,7 +934,6 @@ class ComputerBlockEntity(pos: BlockPos, state: BlockState) :
         )
 
         initialized = false
-        lastActiveDrive = null
     }
 
     /** 宿主设置尺寸（机器档位调用）：夹到合法范围后重建终端网格。 */

@@ -1,6 +1,11 @@
 package cn.mykodb.graft.computer
 
+import cn.mykodb.graft.computer.drive.DriveUsage
+import cn.mykodb.graft.computer.drive.FsProvider
+import cn.mykodb.graft.computer.drive.Mount
+import cn.mykodb.graft.computer.drive.MountedSource
 import cn.mykodb.graft.computer.drive.ScriptSource
+import cn.mykodb.graft.computer.drive.WriteResult
 import cn.mykodb.graft.computer.scheduler.LuaScheduler
 import cn.mykodb.graft.computer.scheduler.SchedulerConfig
 import cn.mykodb.graft.computer.scheduler.SlotState
@@ -451,5 +456,82 @@ class LuaComputerTaskTest {
             }
         }
         return sb.toString()
+    }
+
+    /** 内存里的假盘：挂载表更新后立刻能读到里面的文件。 */
+    private class FakeProvider(private val files: MutableMap<String, String>) : FsProvider {
+        override val alive: Boolean get() = true
+
+        override fun list(relative: String): List<String> {
+            val prefix = relative.trim('/').let { if (it.isEmpty()) "" else "$it/" }
+            return files.keys
+                .filter { it.startsWith(prefix) }
+                .map { it.removePrefix(prefix) }
+                .filter { it.isNotEmpty() }
+                .map { if (it.contains('/')) it.substringBefore('/') + "/" else it }
+                .distinct()
+                .sorted()
+        }
+
+        override fun read(relative: String): String? = files[relative.trim('/')]
+
+        override fun write(relative: String, content: String): WriteResult {
+            files[relative.trim('/')] = content
+            return WriteResult.OK
+        }
+
+        override fun delete(relative: String): Boolean = files.remove(relative.trim('/')) != null
+
+        override fun usage(): DriveUsage = DriveUsage(files.size, files.values.sumOf { it.length }, 1_000_000)
+    }
+
+    @Test
+    fun `新盘格式化后挂载表原地更新，运行中的程序不用重启就能看到`() {
+        LuaScheduler(SchedulerConfig(poolSize = 1, perComputerMs = 50, globalMsPerTick = 100)).use { scheduler ->
+            val id = UUID.randomUUID()
+            val files = mutableMapOf<String, String>()
+            val source = MountedSource(emptyList())
+            val task = LuaComputerTask("test", source).apply {
+                capabilities = setOf("terminal", "drive")
+                hasTerminal = true
+                firmware = cn.mykodb.graft.computer.firmware.FirmwareView.default()
+            }
+            scheduler.register(id, task)
+            fun pump(times: Int = 3) {
+                repeat(times) {
+                    scheduler.post(id, "frame")
+                    scheduler.onServerTick()
+                    awaitSettled(scheduler)
+                }
+            }
+
+            scheduler.post(id, "boot")
+            scheduler.onServerTick()
+            awaitSettled(scheduler)
+            // 固件里的 run("/rom/gsh.lua") 是 spawn 出来的子程序，要靠 frame 续上
+            pump(10)
+            assertTrue(task.outputText().contains("gsh>"), "开机应落到 shell：${task.outputText()}")
+
+            // 在 REPL 里留一个全局变量：中途要是重启过，变量就没了
+            task.feedShell("lua"); pump()
+            task.feedShell("marker = 424242"); pump()
+            task.feedShell("exit()"); pump()
+
+            // 第一次写入才格式化：这一刻盘才真正挂到 "/" 上（以前这里会换来源→重启）
+            files["hello.txt"] = "hello from disk"
+            source.update(listOf(Mount("/", FakeProvider(files))))
+            pump()
+
+            task.feedShell("cat /hello.txt"); pump()
+            assertTrue(task.outputText().contains("hello from disk"), "挂载后应立即读到盘里的文件：${task.outputText()}")
+
+            task.feedShell("lua"); pump()
+            task.feedShell("print(marker + 1)"); pump()
+            task.feedShell("exit()"); pump()
+            assertTrue(
+                stripStyleTokens(task.outputText()).contains("424243"),
+                "挂载表更新不应重启正在运行的程序（全局变量要还在）：${task.outputText()}",
+            )
+        }
     }
 }

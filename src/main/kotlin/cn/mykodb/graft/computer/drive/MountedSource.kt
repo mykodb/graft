@@ -22,8 +22,20 @@ data class Mount(
  *  - "/" 下能看到各挂载点的目录名（mnt）
  */
 class MountedSource(
-    private val mounts: List<Mount>,
+    initialMounts: List<Mount>,
 ) : ScriptSource {
+
+    /**
+     * 当前挂载表。**原地替换**而不是重建整个来源：盘刚被格式化、网络盘挂上/卸载时，
+     * 正在运行的程序不需要重启就能看到新的挂载结果。
+     */
+    @Volatile
+    private var mounts: List<Mount> = initialMounts
+
+    /** 换挂载表；已经拿到的程序对象继续用，路径解析立刻走新表。 */
+    fun update(newMounts: List<Mount>) {
+        mounts = newMounts
+    }
 
     override fun entry(): String = "init.lua"
 
