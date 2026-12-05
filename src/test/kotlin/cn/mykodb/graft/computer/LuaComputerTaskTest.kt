@@ -4,6 +4,7 @@ import cn.mykodb.graft.computer.drive.ScriptSource
 import cn.mykodb.graft.computer.scheduler.LuaScheduler
 import cn.mykodb.graft.computer.scheduler.SchedulerConfig
 import cn.mykodb.graft.computer.scheduler.SlotState
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Assertions.fail
 import org.junit.jupiter.api.Test
@@ -106,6 +107,73 @@ class LuaComputerTaskTest {
             }
             val out = task.outputText()
             assertTrue(out.contains("gsh>"), "开机后应出现 gsh 提示符，实际输出=\n$out")
+        }
+    }
+
+    @Test
+    fun `真机固件开机后 ls 不应报 attempt to call nil`() {
+        LuaScheduler(SchedulerConfig(poolSize = 1, perComputerMs = 2000, globalMsPerTick = 4000)).use { scheduler ->
+            val id = UUID.randomUUID()
+            val task = LuaComputerTask("boot-ls", FakeSource(emptyMap())).apply {
+                capabilities = setOf("terminal", "drive")
+                hasTerminal = true
+                firmware = cn.mykodb.graft.computer.firmware.FirmwareView.default()
+            }
+            scheduler.register(id, task)
+            scheduler.post(id, "boot")
+            scheduler.onServerTick()
+            awaitSettled(scheduler)
+            repeat(3) {
+                scheduler.post(id, "frame")
+                scheduler.onServerTick()
+                awaitSettled(scheduler)
+            }
+
+            // 敲 "ls" + 回车（按键在 runOnce 里被消费，命令进 pending 等下一帧）
+            task.feedShell("ls")
+            scheduler.post(id, "frame")
+            scheduler.onServerTick()
+            awaitSettled(scheduler)
+            repeat(2) {
+                scheduler.post(id, "frame")
+                scheduler.onServerTick()
+                awaitSettled(scheduler)
+            }
+
+            val out = task.outputText()
+            assertFalse(out.contains("attempt to call nil"), "ls 不应报 attempt to call nil，实际输出=\n$out")
+        }
+    }
+
+    @Test
+    fun `真机固件开机后 edit 不应报 cannot yield`() {
+        LuaScheduler(SchedulerConfig(poolSize = 1, perComputerMs = 2000, globalMsPerTick = 4000)).use { scheduler ->
+            val id = UUID.randomUUID()
+            val task = LuaComputerTask("boot-edit", FakeSource(emptyMap())).apply {
+                capabilities = setOf("terminal", "drive")
+                hasTerminal = true
+                firmware = cn.mykodb.graft.computer.firmware.FirmwareView.default()
+            }
+            scheduler.register(id, task)
+            scheduler.post(id, "boot")
+            scheduler.onServerTick()
+            awaitSettled(scheduler)
+            repeat(3) {
+                scheduler.post(id, "frame")
+                scheduler.onServerTick()
+                awaitSettled(scheduler)
+            }
+
+            task.feedShell("edit e.txt")
+            repeat(3) {
+                scheduler.post(id, "frame")
+                scheduler.onServerTick()
+                awaitSettled(scheduler)
+            }
+
+            val out = task.outputText()
+            assertFalse(out.contains("cannot yield"), "edit 不应报 cannot yield，实际输出=\n$out")
+            assertFalse(out.contains("attempt to call nil"), "edit 不应报 attempt to call nil，实际输出=\n$out")
         }
     }
 }

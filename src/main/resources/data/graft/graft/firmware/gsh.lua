@@ -96,38 +96,38 @@ local function repl_eval(src)
     if ef then
         local ok, res = pcall(ef)
         if ok then
-            if res ~= nil then term.write(repr(res) .. "\n") end
+            if res ~= nil then term.write(repr(res) .. "\r\n") end
             return "ok"
         end
-        term.write("lua: " .. clean_err(res) .. "\n")
+        term.write("lua: " .. clean_err(res) .. "\r\n")
         return "ok"
     end
     -- 语句
     local df, derr = load(src, "repl", "t")
     if df then
         local ok, res = pcall(df)
-        if not ok then term.write("lua: " .. clean_err(res) .. "\n") end
+        if not ok then term.write("lua: " .. clean_err(res) .. "\r\n") end
         return "ok"
     end
     -- 都编不过：若是未完成输入则多行续接，否则打印错误
     if incomplete(derr) then return "incomplete" end
-    term.write("lua: " .. clean_err(derr) .. "\n")
+    term.write("lua: " .. clean_err(derr) .. "\r\n")
     return "ok"
 end
 
 -- ---------- 命令实现 ----------
 
 command["help"] = function()
-    term.write("gsh commands:\n")
-    term.write("  help              show this help\n")
-    term.write("  ls [dir]          list files\n")
-    term.write("  cd <dir>          change directory\n")
-    term.write("  cat <file>        print file\n")
-    term.write("  edit <file>       edit file\n")
-    term.write("  run <file> [args] run a program\n")
-    term.write("  lua               interactive Lua REPL\n")
-    term.write("  clear             clear output\n")
-    term.write("  exit              leave gsh\n")
+    term.write("gsh commands:\r\n")
+    term.write("  help              show this help\r\n")
+    term.write("  ls [dir]          list files\r\n")
+    term.write("  cd <dir>          change directory\r\n")
+    term.write("  cat <file>        print file\r\n")
+    term.write("  edit <file>       edit file\r\n")
+    term.write("  run <file> [args] run a program\r\n")
+    term.write("  lua               interactive Lua REPL\r\n")
+    term.write("  clear             clear output\r\n")
+    term.write("  exit              leave gsh\r\n")
 end
 
 command["ls"] = function(args)
@@ -135,44 +135,44 @@ command["ls"] = function(args)
     local target = qualify(dir or "")
     local list = fs.list(target)
     if list == nil or #list == 0 then
-        term.write("(empty)\n")
+        term.write("(empty)\r\n")
         return
     end
     local names = {}
     for i = 1, #list do names[#names + 1] = tostring(list[i]) end
     table.sort(names)
     for i = 1, #names do term.write(names[i] .. "  ") end
-    term.write("\n")
+    term.write("\r\n")
 end
 
 command["cd"] = function(args)
     local target = args[1] or "/"
     local ok, err = sys.cd(target)
-    if not ok then term.write("cd: " .. tostring(err) .. "\n") end
+    if not ok then term.write("cd: " .. tostring(err) .. "\r\n") end
 end
 
 command["cat"] = function(args)
     if #args == 0 then
-        term.write("cat: usage: cat <file>\n")
+        term.write("cat: usage: cat <file>\r\n")
         return
     end
     local content = fs.read(qualify(args[1]))
     if content == nil then
-        term.write("cat: no such file: " .. args[1] .. "\n")
+        term.write("cat: no such file: " .. args[1] .. "\r\n")
     else
         term.write(content)
-        if content:sub(-1) ~= "\n" then term.write("\n") end
+        if content:sub(-1) ~= "\n" then term.write("\r\n") end
     end
 end
 
 command["edit"] = function(args)
     if #args == 0 then
-        term.write("edit: usage: edit <file>\n")
+        term.write("edit: usage: edit <file>\r\n")
         return
     end
     local code, err = run("/rom/edit.lua", { qualify(args[1]) })
     if type(code) ~= "number" then
-        term.write("edit: " .. tostring(err or "no such file") .. "\n")
+        term.write("edit: " .. tostring(err or "no such file") .. "\r\n")
     else
         foreground = true   -- 前台程序接管屏幕：别再画提示符
     end
@@ -180,7 +180,7 @@ end
 
 command["run"] = function(args)
     if #args == 0 then
-        term.write("run: usage: run <file> [args...]\n")
+        term.write("run: usage: run <file> [args...]\r\n")
         return
     end
     local path = args[1]
@@ -197,7 +197,7 @@ command["run"] = function(args)
         code, err = run(path, argv)
     end
     if type(code) ~= "number" then
-        term.write("run: " .. tostring(err or "no such file") .. "\n")
+        term.write("run: " .. tostring(err or "no such file") .. "\r\n")
     else
         foreground = true
     end
@@ -207,7 +207,7 @@ command["lua"] = function()
     repl = true
     repl_buf = ""
     repl_cont = false
-    term.write("graft Lua 5.2 — type exit() to return to gsh\n")
+    term.write("graft Lua 5.2 — type exit() to return to gsh\r\n")
     term.write("lua> ")
 end
 
@@ -220,8 +220,9 @@ end
 
 local pending = {}    -- 待执行的已提交命令
 
--- 注意：exec_one 里引用的 prompt_str 在下面才定义，但 exec_one 只在运行时
--- （用户回车后、tick 回调里）调用，那时 prompt_str 早已就位，所以无需前置声明。
+-- 前置声明：Lua 是词法作用域，exec_one 里引用 prompt_str 必须在它之前 local 一次，
+-- 否则取到的是全局 nil（"运行时它已经定义了"救不了前向引用）。
+local prompt_str
 
 local function exec_one(item)
     if item.repl then
@@ -242,12 +243,12 @@ local function exec_one(item)
     if #parts > 0 then
         local fn = command[parts[1]]
         if fn == nil then
-            term.write("gsh: unknown command: " .. parts[1] .. "\n")
+            term.write("gsh: unknown command: " .. parts[1] .. "\r\n")
         else
             local argv = {}
             for i = 2, #parts do argv[#argv + 1] = parts[i] end
             local okc, err = pcall(fn, argv)
-            if not okc then term.write("gsh: " .. tostring(err) .. "\n") end
+            if not okc then term.write("gsh: " .. tostring(err) .. "\r\n") end
         end
     end
     if not foreground then term.write(prompt_str()) end
@@ -269,7 +270,7 @@ local history_idx = 0  -- 浏览历史时的位置；0 = 正在编辑新行
 local max_history = 50
 
 -- 当前提示符：续行 / Lua REPL / 普通 shell
-local function prompt_str()
+prompt_str = function()
     if repl_cont then return "..> "
     elseif repl then return "lua> "
     else return "gsh> " end
@@ -295,7 +296,7 @@ end
 local function on_key(ev)
     local name = ev.name
     if name == "enter" or name == "kp_enter" then
-        term.write("\n")
+        term.write("\r\n")
         local raw = line
         line = ""
         curs = 0
@@ -381,5 +382,5 @@ event.on("tick", function()
 end)
 
 term.clear()
-term.write("gsh — graft shell\n")
+term.write("gsh — graft shell\r\n")
 term.write("gsh> ")

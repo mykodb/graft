@@ -40,6 +40,8 @@ class LuaSystemApi(
      * （沙箱要先构造才能传给 onHandler 等回调），构造时取值会把 null 冻住。
      */
     private val spawnerProvider: () -> ((String, LuaValue?) -> String?)? = { null },
+    /** 宿主是否正跑在事件回调里（那里不能 yield）。默认 false = 老行为。 */
+    private val inEventCallback: () -> Boolean = { false },
     private val dofileFile: (String) -> Pair<org.luaj.vm2.LuaValue?, String?> = { _ -> null to "no such file" },
     private val writeFile: (String, String) -> cn.mykodb.graft.computer.drive.WriteResult =
         { _, _ -> cn.mykodb.graft.computer.drive.WriteResult.NO_DRIVE },
@@ -352,7 +354,12 @@ class LuaSystemApi(
             val path = args.arg1().checkjstring()
             val argValue = if (args.narg() >= 2) args.arg(2) else null
             val spawner = spawnerProvider()
-            if (spawner != null) {
+            // yield 只能在程序协程里做。事件回调（key/tick/click）是宿主直接 invoke 的
+            // Lua 函数，从栈上看不出一条可恢复的协程——`coroutine.running()` 在这里不可靠
+            // （LuaJ 主线程也返回 thread）。所以由宿主明确告知“我在分发事件”，那种上下文
+            // 退回阻塞式 runFile：对调用方语义一模一样（拿到退出码/错误），只是这段时间
+            // 不让出 CPU（预算仍由宿主那张 deadline 兜着）。
+            if (spawner != null && !inEventCallback()) {
                 val pre = spawner(path, argValue)
                 if (pre != null) {
                     LuaValue.varargsOf(LuaValue.NIL, LuaValue.valueOf(pre))

@@ -6,9 +6,9 @@ import org.junit.jupiter.api.Test
 /**
  * 折行与换行的列语义。
  *
- * 真实终端里 LF 只下移、不动列；但脚本（比如 gsh 的 `ls`、`cat`）几乎只写 `\n`。
- * 如果一行恰好折到右边界，下一段就会从中间列开始，错位一路累积
- * （表现为提示符越来越靠右、日志被劈成两半）。这里锁住"LF 一律回到行首"。
+ * 终端语义：**LF 只下移、不动列，回行首是 CR 的事**。脚本要"换行 + 回行首"
+ * 必须写 `\r\n`——gsh/edit 的输出都已是 `\r\n`。
+ * 折行（超宽自动续行）则必须从第 0 列继续，否则文字会被劈到右半边。
  */
 class AnsiTerminalWrapTest {
 
@@ -35,20 +35,20 @@ class AnsiTerminalWrapTest {
         val t = AnsiTerminal(cols = 26, rows = 6)
         t.write("gsh> ")
         for (name in listOf("readme.md", "config.lua", "main.lua")) t.write("$name  ")
-        t.write("\n")
+        t.write("\r\n")
         t.write("gsh> next")
 
         val lines = rows(t)
         assertEquals("gsh> readme.md  config.lua", lines[0])
         assertEquals("  main.lua", lines[1], "折行后的续行不该吃掉提示符的列")
-        assertEquals("gsh> next", lines[2], "换行后提示符必须回到第 0 列")
+        assertEquals("gsh> next", lines[2], "\r\n 之后提示符必须回到第 0 列")
     }
 
     @Test
     fun `超长单行被拆开后每段都从第零列开始`() {
         val t = AnsiTerminal(cols = 20, rows = 6)
         val message = "gsh: /rom/gsh.lua:45 script exceeded time budget"
-        t.write(message + "\n")
+        t.write(message + "\r\n")
         t.write("gsh> ")
 
         // 去掉尾空格再拼（段尾的补齐空格不是文本内容）

@@ -60,6 +60,17 @@ class LuaSandbox(
     /** 宿主提供：子程序预检（null = 可以启动，字符串 = 失败原因）。 */
     var spawner: ((String, LuaValue?) -> String?)? = null
 
+    /**
+     * 宿主正在分发事件回调（key/tick/click…）的层数。
+     * 回调是宿主直接 invoke 的 Lua 函数，不在程序协程里：这里调 `run()` 不能 yield，
+     * 得退回阻塞式 `runFile`。真正在程序协程里跑的（boot 脚本、程序主体的 `run()`）
+     * 这个值为 0，正常走返回栈。
+     */
+    private var dispatchDepth = 0
+
+    /** 当前是否跑在宿主分发的事件回调里（这种上下文里不能 yield）。 */
+    fun inEventCallback(): Boolean = dispatchDepth > 0
+
     /** 宿主提供：读子程序源码。 */
     var spawnSource: ((String) -> String?)? = null
 
@@ -435,11 +446,16 @@ class LuaSandbox(
     ): String? {
         // 快照：处理器里调 exit() 会清 scope，不能在原列表上边遍历边删。
         val scope = scopes.lastOrNull()?.handlers?.toList() ?: return null
-        for ((name, fn) in scope) {
-            if (name != event) continue
-            budget.reset(limit, deadlineNanos, abort)
-            val error = invokeTracedVarargs(fn, args)
-            if (error != null) return error
+        dispatchDepth++
+        try {
+            for ((name, fn) in scope) {
+                if (name != event) continue
+                budget.reset(limit, deadlineNanos, abort)
+                val error = invokeTracedVarargs(fn, args)
+                if (error != null) return error
+            }
+        } finally {
+            dispatchDepth--
         }
         return null
     }
@@ -457,10 +473,15 @@ class LuaSandbox(
     ): String? {
         // 快照：处理器里调 exit() 会从 handlers 里删自己。
         val list = handlers[event]?.toList() ?: return null
-        for (fn in list) {
-            budget.reset(limit, deadlineNanos, abort)
-            val error = invokeTracedVarargs(fn, args)
-            if (error != null) return error
+        dispatchDepth++
+        try {
+            for (fn in list) {
+                budget.reset(limit, deadlineNanos, abort)
+                val error = invokeTracedVarargs(fn, args)
+                if (error != null) return error
+            }
+        } finally {
+            dispatchDepth--
         }
         return null
     }
