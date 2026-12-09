@@ -231,9 +231,9 @@ class LuaComputerTaskTest {
 
             // 走真实字节通道：中文、emoji（代理对）、控制字节、方向键
             for (chunk in listOf(
-                cn.mykodb.graft.computer.terminal.TerminalInput.key(0, 0x4E2D, false),
-                cn.mykodb.graft.computer.terminal.TerminalInput.key(0, 0x1F600, false),
-                cn.mykodb.graft.computer.terminal.TerminalInput.key(0, 'a'.code, false),
+                cn.mykodb.gterm.terminal.TerminalInput.key(0, 0x4E2D, false),
+                cn.mykodb.gterm.terminal.TerminalInput.key(0, 0x1F600, false),
+                cn.mykodb.gterm.terminal.TerminalInput.key(0, 'a'.code, false),
             )) {
                 task.feedInput(chunk)
                 repeat(2) { scheduler.post(id, "frame"); scheduler.onServerTick(); awaitSettled(scheduler) }

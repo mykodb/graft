@@ -1,6 +1,6 @@
 package cn.mykodb.graft.computer
 
-import cn.mykodb.graft.computer.terminal.TerminalSize
+import cn.mykodb.gterm.terminal.TerminalSize
 
 /**
  * 计算机型号定义：开发者新增机型（或别的模组注册自己的计算机方块）时在这里填。

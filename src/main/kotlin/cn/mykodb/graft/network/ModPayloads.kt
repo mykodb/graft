@@ -15,7 +15,7 @@ import cn.mykodb.graft.computer.ComputerClipboardReplyPayload
 import cn.mykodb.graft.computer.ComputerInputPayload
 import cn.mykodb.graft.computer.ComputerTerminalPayload
 import cn.mykodb.graft.computer.ComputerTerminalRequestPayload
-import cn.mykodb.graft.computer.terminal.TerminalRequest
+import cn.mykodb.gterm.terminal.TerminalRequest
 import cn.mykodb.graft.computer.drive.DriveRepository
 import cn.mykodb.graft.computer.drive.WriteResult
 import cn.mykodb.graft.scratch.ScratchCardClaimPayload

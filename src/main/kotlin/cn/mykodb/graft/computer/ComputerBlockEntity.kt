@@ -2,7 +2,7 @@ package cn.mykodb.graft.computer
 
 import cn.mykodb.graft.computer.device.DeviceRegistry
 import cn.mykodb.graft.computer.device.DeviceSnapshot
-import cn.mykodb.graft.computer.terminal.TerminalSize
+import cn.mykodb.gterm.terminal.TerminalSize
 import cn.mykodb.graft.computer.drive.DriveItem
 import cn.mykodb.graft.computer.drive.DriveRepository
 import cn.mykodb.graft.computer.drive.DriveTier

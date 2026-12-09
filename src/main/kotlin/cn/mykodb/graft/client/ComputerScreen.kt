@@ -1,10 +1,11 @@
 package cn.mykodb.graft.client
 
-import cn.mykodb.graft.client.ui.TerminalPanel
+import cn.mykodb.gterm.client.TerminalPanel
+import cn.mykodb.gterm.client.TerminalFont
 import cn.mykodb.graft.computer.ComputerInputPayload
 import cn.mykodb.graft.computer.ComputerText
-import cn.mykodb.graft.computer.terminal.TerminalInput
-import cn.mykodb.graft.computer.terminal.TerminalRequest
+import cn.mykodb.gterm.terminal.TerminalInput
+import cn.mykodb.gterm.terminal.TerminalRequest
 import cn.mykodb.graft.computer.ComputerTerminalPayload
 import cn.mykodb.graft.computer.ComputerTerminalRequestPayload
 import com.mojang.blaze3d.platform.InputConstants
@@ -101,7 +102,7 @@ class ComputerScreen(
     private var renderMode = 0
 
     /** 客户端解析模式下的本地终端。 */
-    private var localTerminal: cn.mykodb.graft.computer.terminal.AnsiTerminal? = null
+    private var localTerminal: cn.mykodb.gterm.terminal.AnsiTerminal? = null
     /** 客户端解析模式下的本地滚动位置。-1 = 贴底。 */
     private var localTop = -1
     /** 打开界面后先要一次完整重放。 */
@@ -180,7 +181,7 @@ class ComputerScreen(
         if (payload.status == "stopped" || view.output.isEmpty()) terminal.clearSelection()
         renderMode = view.mode
         if (view.mode == MODE_CLIENT) {
-            val local = localTerminal ?: cn.mykodb.graft.computer.terminal.AnsiTerminal(view.cols, view.rows).also {
+            val local = localTerminal ?: cn.mykodb.gterm.terminal.AnsiTerminal(view.cols, view.rows).also {
                 // 客户端解析模式下不回应答：一来一回至少一个服务器 tick（50ms），
                 // 迟到的应答会被程序当按键（之前踩过），宁可让它等超时。
                 localTerminal = it

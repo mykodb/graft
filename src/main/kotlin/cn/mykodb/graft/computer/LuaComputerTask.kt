@@ -4,15 +4,15 @@ import cn.mykodb.graft.computer.device.DeviceSnapshot
 import cn.mykodb.graft.computer.drive.ScriptSource
 import cn.mykodb.graft.computer.scheduler.RunOutcome
 import cn.mykodb.graft.computer.scheduler.ScheduledTask
-import cn.mykodb.graft.computer.terminal.AnsiTerminal
+import cn.mykodb.gterm.terminal.AnsiTerminal
 
 import cn.mykodb.graft.computer.firmware.FirmwareView
 import cn.mykodb.graft.computer.firmware.RomPaths
-import cn.mykodb.graft.computer.terminal.TerminalInputParser
-import cn.mykodb.graft.computer.terminal.TerminalSize
-import cn.mykodb.graft.computer.terminal.TerminalWriter
-import cn.mykodb.graft.computer.terminal.TerminalView
-import cn.mykodb.graft.computer.terminal.TerminalText
+import cn.mykodb.gterm.terminal.TerminalInputParser
+import cn.mykodb.gterm.terminal.TerminalSize
+import cn.mykodb.gterm.terminal.TerminalWriter
+import cn.mykodb.gterm.terminal.TerminalView
+import cn.mykodb.gterm.terminal.TerminalText
 import net.neoforged.neoforge.server.ServerLifecycleHooks
 import org.luaj.vm2.LuaValue
 import java.util.concurrent.ConcurrentLinkedQueue

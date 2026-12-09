@@ -19,6 +19,11 @@
 ./gradlew build
 ```
 
+## 仓库结构
+
+- `src/`：graft 本体（Lua 计算机、设备、线缆、无线……）
+- `gterm/`：独立的终端模组 **GTerm**（VT 内核 + 终端界面 + 最小终端方块），既可以单独装，也可以被别的模组用 jarJar 内嵌；graft 自己就把它嵌在 jar 里，玩家不用另装。用法见 [GTerm 仓库](https://github.com/mykodb/gterm)。
+
 ## 协议
 
 [MIT](LICENSE)

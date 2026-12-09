@@ -152,6 +152,11 @@ neoForge {
 dependencies {
     implementation("thedarkcolour:kotlinforforge-neoforge:$kffVersion")
 
+    // 终端模组：编译期直接用它的 API；jarJar 把它嵌进 META-INF/jarjar/，
+    // 这样玩家只装 graft 也能玩（别的模组也可以照这个方式内嵌）。
+    implementation(project(":gterm"))
+    add("jarJar", project(":gterm"))
+
     // LuaJ：纯 Java 的 Lua 5.2 实现（MIT），用于设施里的可编程计算机。
     // 用 jarJar 嵌进 META-INF/jarjar/ 的嵌套 jar（FML 启动时自动挂载）：
     // 只写 implementation 的话，玩家装上去第一次跑脚本就 NoClassDefFoundError。
@@ -203,16 +208,6 @@ tasks.register<JavaExec>("apiprobe") {
     classpath = sourceSets["apiprobe"].runtimeClasspath
     mainClass.set("ApiProbeKt")
     dependsOn("apiprobeClasses")
-}
-
-val vtScript = layout.projectDirectory.file("tools/vt/run.sh").asFile.absolutePath
-// 重新生成基线：./gradlew --offline vt -PvtArgs=--update
-val vtExtraArgs = (findProperty("vtArgs") as String?)?.let { listOf(it) } ?: emptyList()
-
-tasks.register<Exec>("vt") {
-    group = "verification"
-    description = "终端包回归（规范断言 + 会话样本）。它故意只编 terminal + stdlib，验证终端零依赖"
-    commandLine(listOf("bash", vtScript) + vtExtraArgs)
 }
 
 tasks.register<Exec>("classCount") {

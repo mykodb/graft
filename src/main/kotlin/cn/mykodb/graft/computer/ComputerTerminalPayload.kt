@@ -1,8 +1,8 @@
 package cn.mykodb.graft.computer
 
 import cn.mykodb.graft.Graft
-import cn.mykodb.graft.computer.terminal.TerminalRequest
-import cn.mykodb.graft.computer.terminal.TerminalView
+import cn.mykodb.gterm.terminal.TerminalRequest
+import cn.mykodb.gterm.terminal.TerminalView
 import net.minecraft.core.BlockPos
 import net.minecraft.network.RegistryFriendlyByteBuf
 import net.minecraft.network.codec.ByteBufCodecs
