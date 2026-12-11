@@ -6,7 +6,7 @@ package cn.mykodb.graft.computer
  * 目的：固件/程序是冻结的，但接口会变。**在加载时**就把它引用了不存在的接口报出来，
  * 而不是等运行到那一行才静默失败（比如字段改名后读到 nil）。
  *
- * 只检查"我们自己的接口"（sys / fs / term / event），标准库不管；
+ * 只检查"我们自己的接口"（sys / fs / term / colors / event），标准库不管；
  * 字符串和注释里的内容会先被剥掉，避免误报。
  */
 object LuaApiManifest {
@@ -20,7 +20,17 @@ object LuaApiManifest {
         "sys.sound" to setOf("play", "tone", "sequence", "volume"),
         "sys.event" to setOf("on", "off"),
         "fs" to setOf("list", "read", "write", "usage", "mount", "umount"),
-        "term" to setOf("write", "clear", "setCursor", "size", "mouse", "alternate"),
+        "term" to setOf(
+            "write", "clear", "clearLine", "setCursorPos", "setCursor", "getCursorPos",
+            "getSize", "size", "setTextColor", "getTextColor", "setBackgroundColor",
+            "getBackgroundColor", "isColor", "scroll", "blit", "native", "current",
+            "mouse", "alternate",
+        ),
+        "colors" to setOf(
+            "white", "orange", "magenta", "lightBlue", "yellow", "lime", "pink", "gray",
+            "lightGray", "cyan", "purple", "blue", "brown", "green", "red", "black",
+            "combine", "subtract", "toBlit", "fromBlit",
+        ),
         "event" to setOf("on", "off"),
     )
 

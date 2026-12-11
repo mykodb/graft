@@ -68,8 +68,10 @@ class LuaSystemApi(
     private val onSequence: (List<IntArray>, Float, List<Array<Any>>) -> Unit = { _, _, _ -> },
     private val onSetVolume: (Float) -> Unit = {},
     private val capabilities: () -> Set<String> = { emptySet() },
-    private val cols: Int = 80,
-    private val rows: Int = 24,
+    /** 终端尺寸（每次现取：程序运行中可能被改分辨率）。 */
+    private val terminalSize: () -> Pair<Int, Int> = { 80 to 24 },
+    /** CC 语义的 `term.getCursorPos()`：返回 1 基的 (x, y)。宿主在终端锁内读，避免拿到写入一半的状态。 */
+    private val cursorPosition: () -> Pair<Int, Int> = { 1 to 1 },
 ) {
 
     fun install(globals: Globals) {
@@ -305,11 +307,31 @@ class LuaSystemApi(
             LuaValue.valueOf(umountFs(args.arg(1).checkjstring()))
         })
         globals.set("fs", fs)
+        // 终端：名字/语义对齐 CC:T 的 term API（1 基坐标、颜色用位掩码、getSize 返回 w,h），
+        // 保留 mouse/alternate 两个 graft 扩展，以及旧的 setCursor/size 别名。
         val term = LuaValue.tableOf()
         val NO_TERMINAL = LuaValue.varargsOf(LuaValue.FALSE, LuaValue.valueOf("no terminal"))
+        var textColor = COLOR_WHITE
+        var backgroundColor = COLOR_BLACK
+
+        fun parseColor(value: LuaValue): Int {
+            if (!value.isnumber()) throw LuaError("Colour out of range")
+            val raw = value.toint()
+            if (raw < 1 || raw > 0xFFFF || java.lang.Integer.bitCount(raw) != 1) {
+                throw LuaError("Colour out of range")
+            }
+            return raw
+        }
+
         term.set("write", fn { args ->
             if ("terminal" !in capabilities()) return@fn NO_TERMINAL
-            writeRaw(args.arg1().checkjstring())
+            val text = when {
+                args.arg1().isstring() || args.arg1().isnumber() -> args.arg1().tojstring()
+                else -> throw LuaError(
+                    "bad argument #1 to 'write' (string expected, got ${args.arg1().typename()})",
+                )
+            }
+            writeRaw(text)
             LuaValue.NIL
         })
         term.set("clear", fn {
@@ -317,17 +339,86 @@ class LuaSystemApi(
             writeRaw("\u001b[2J\u001b[H")
             LuaValue.NIL
         })
-        term.set("setCursor", fn { args ->
+        term.set("clearLine", fn {
             if ("terminal" !in capabilities()) return@fn NO_TERMINAL
-            writeRaw("\u001b[${args.arg(2).checkint()};${args.arg(1).checkint()}H")
+            writeRaw("\u001b[2K")
             LuaValue.NIL
         })
+        val setCursorPos = fn { args ->
+            if ("terminal" !in capabilities()) return@fn NO_TERMINAL
+            val x = args.arg(1).checkint()
+            val y = args.arg(2).checkint()
+            val (w, h) = terminalSize()
+            if (x !in 1..w || y !in 1..h) throw LuaError("Position out of range")
+            writeRaw("\u001b[$y;${x}H")
+            LuaValue.NIL
+        }
+        term.set("setCursorPos", setCursorPos)
+        // 旧名字，保留给已有脚本
+        term.set("setCursor", setCursorPos)
+        term.set("getCursorPos", fn {
+            if ("terminal" !in capabilities()) return@fn NO_TERMINAL
+            val (x, y) = cursorPosition()
+            LuaValue.varargsOf(LuaValue.valueOf(x), LuaValue.valueOf(y))
+        })
+        term.set("getSize", fn {
+            val (w, h) = terminalSize()
+            LuaValue.varargsOf(LuaValue.valueOf(w), LuaValue.valueOf(h))
+        })
+        // 旧接口：返回 { width, height }
         term.set("size", fn {
+            val (w, h) = terminalSize()
             val size = LuaValue.tableOf()
-            size.set("width", cols)
-            size.set("height", rows)
+            size.set("width", w)
+            size.set("height", h)
             size
         })
+        term.set("setTextColor", fn { args ->
+            if ("terminal" !in capabilities()) return@fn NO_TERMINAL
+            textColor = parseColor(args.arg(1))
+            writeRaw(sgrAnsi(textColor, background = false))
+            LuaValue.NIL
+        })
+        term.set("getTextColor", fn { LuaValue.valueOf(textColor) })
+        term.set("setBackgroundColor", fn { args ->
+            if ("terminal" !in capabilities()) return@fn NO_TERMINAL
+            backgroundColor = parseColor(args.arg(1))
+            writeRaw(sgrAnsi(backgroundColor, background = true))
+            LuaValue.NIL
+        })
+        term.set("getBackgroundColor", fn { LuaValue.valueOf(backgroundColor) })
+        term.set("isColor", fn { LuaValue.TRUE })
+        term.set("scroll", fn { args ->
+            if ("terminal" !in capabilities()) return@fn NO_TERMINAL
+            val lines = args.arg(1).checkint()
+            when {
+                lines > 0 -> writeRaw("\u001b[${lines}S")
+                lines < 0 -> writeRaw("\u001b[${-lines}T")
+            }
+            LuaValue.NIL
+        })
+        term.set("blit", fn { args ->
+            if ("terminal" !in capabilities()) return@fn NO_TERMINAL
+            val text = args.arg(1).checkjstring()
+            val fg = args.arg(2).checkjstring()
+            val bg = args.arg(3).checkjstring()
+            val cells = text.codePoints().toArray()
+            val fgCells = fg.codePoints().toArray()
+            val bgCells = bg.codePoints().toArray()
+            if (fgCells.size != cells.size || bgCells.size != cells.size) {
+                throw LuaError("Arguments must be the same length")
+            }
+            val out = StringBuilder(cells.size * 24)
+            for (i in cells.indices) {
+                out.append(sgrAnsi(blitColor(fgCells[i]), background = false))
+                out.append(sgrAnsi(blitColor(bgCells[i]), background = true))
+                out.appendCodePoint(cells[i])
+            }
+            writeRaw(out.toString())
+            LuaValue.NIL
+        })
+        term.set("native", fn { term })
+        term.set("current", fn { term })
         // 鼠标上报开关：本质就是写 xterm 的私有模式序列
         term.set("mouse", fn { args ->
             if ("terminal" !in capabilities()) return@fn NO_TERMINAL
@@ -346,6 +437,7 @@ class LuaSystemApi(
             LuaValue.NIL
         })
         globals.set("term", term)
+        globals.set("colors", colorsModule())
 
         // run(path, args?)：启动一个程序，返回 (退出码, 错误)。0 = 正常；失败返回 nil, 原因。
         // args（可选表）注入子程序的全局 `arg`。宿主装了 spawner 时：
@@ -694,5 +786,91 @@ class LuaSystemApi(
 
     private fun fn(body: (Varargs) -> Varargs): LuaValue = object : VarArgFunction() {
         override fun invoke(args: Varargs): Varargs = body(args)
+    }
+
+    /** CC 语义的 `colors` 表：16 个位掩码常量 + combine/subtract/toBlit/fromBlit。 */
+    private fun colorsModule(): LuaTable {
+        val table = LuaValue.tableOf()
+        TERM_COLORS.keys.forEach { bit -> table.set(colorName(bit), LuaValue.valueOf(bit)) }
+        table.set("combine", fn { args ->
+            var bits = 0
+            for (i in 1..args.narg()) bits = bits or args.arg(i).checkint()
+            LuaValue.valueOf(bits)
+        })
+        table.set("subtract", fn { args ->
+            var bits = args.arg1().checkint()
+            for (i in 2..args.narg()) bits = bits and args.arg(i).checkint().inv()
+            LuaValue.valueOf(bits)
+        })
+        table.set("toBlit", fn { args ->
+            val index = TERM_COLORS.keys.indexOf(args.arg1().checkint())
+            if (index < 0) throw LuaError("Colour out of range")
+            LuaValue.valueOf(BLIT_ORDER[index].toString())
+        })
+        table.set("fromBlit", fn { args ->
+            LuaValue.valueOf(blitColor(args.arg1().checkjstring().codePointAt(0)))
+        })
+        return table
+    }
+
+    private fun colorName(bit: Int): String = when (bit) {
+        COLOR_WHITE -> "white"
+        2 -> "orange"
+        4 -> "magenta"
+        8 -> "lightBlue"
+        16 -> "yellow"
+        32 -> "lime"
+        64 -> "pink"
+        128 -> "gray"
+        256 -> "lightGray"
+        512 -> "cyan"
+        1024 -> "purple"
+        2048 -> "blue"
+        4096 -> "brown"
+        8192 -> "green"
+        16384 -> "red"
+        else -> "black"
+    }
+
+    /** CC 颜色位掩码 → 24 位真彩 SGR；AnsiTerminal 支持 38;2 / 48;2。 */
+    private fun sgrAnsi(colorBit: Int, background: Boolean): String {
+        val rgb = TERM_COLORS[colorBit] ?: 0xFFFFFF
+        val r = (rgb shr 16) and 0xFF
+        val g = (rgb shr 8) and 0xFF
+        val b = rgb and 0xFF
+        return "\u001b[${if (background) 48 else 38};2;$r;$g;${b}m"
+    }
+
+    /** blit 参数里的字符是 0-15 的 paint 索引（0 = white … f = black）。 */
+    private fun blitColor(codePoint: Int): Int {
+        val index = BLIT_ORDER.indexOf(codePoint.toChar().lowercaseChar())
+        if (index < 0) throw LuaError("Colour out of range")
+        return 1 shl index
+    }
+
+    private companion object {
+        const val COLOR_WHITE = 1
+        const val COLOR_BLACK = 32768
+        const val BLIT_ORDER = "0123456789abcdef"
+
+        /** CC:T 的 16 色（bit → RGB），用于输出真彩 SGR。 */
+        val TERM_COLORS: Map<Int, Int> = linkedMapOf(
+            1 to 0xF0F0F0,
+            2 to 0xF2B233,
+            4 to 0xE57FD8,
+            8 to 0x99B2F2,
+            16 to 0xDEDE6C,
+            32 to 0x7FCC19,
+            64 to 0xF2B2CC,
+            128 to 0x4C4C4C,
+            256 to 0x999999,
+            512 to 0x4C99B2,
+            1024 to 0xB266E5,
+            2048 to 0x3366CC,
+            4096 to 0x7F664C,
+            8192 to 0x57A64E,
+            16384 to 0xCC4C4C,
+            32768 to 0x111111,
+        )
     }
 }

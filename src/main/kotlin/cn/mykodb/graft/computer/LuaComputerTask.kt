@@ -1085,8 +1085,12 @@ class LuaComputerTask(
             spawnerProvider = { box.spawner },
             // 事件回调里不能 yield：那种上下文 run() 退回阻塞式（沙箱在分发时会置标记）
             inEventCallback = { box.inEventCallback() },
-            cols = terminal.cols,
-            rows = terminal.rows,
+            terminalSize = { terminal.cols to terminal.rows },
+            // 先把排队中的字节解析完，再在锁内读光标：程序刚写完就查询也能拿到正确位置
+            cursorPosition = {
+                writer.flush(250)
+                writer.withLock { (terminal.cursorCol + 1) to (terminal.cursorRow + 1) }
+            },
         )
         box = LuaSandbox(::append, ::resolveModule, api::install)
         // 返回栈：脚本里的 run(child) 由沙箱挂起父程序、压栈、跑子程序

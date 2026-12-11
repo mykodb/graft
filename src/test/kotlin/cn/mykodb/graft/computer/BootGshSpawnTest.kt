@@ -63,8 +63,7 @@ class BootGshSpawnTest {
                 writeFile = { _, _ -> WriteResult.OK },
                 writeRaw = { text -> term.append(text) },
                 capabilities = { setOf("terminal", "drive") },
-                cols = 80,
-                rows = 24,
+                terminalSize = { 80 to 24 },
             )
             api.install(globals)
         }
